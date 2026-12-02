@@ -1,0 +1,16 @@
+# A single-node Garage for local development, holding field sheets' scanned PDFs.
+# Started by start-garage.sh. The RPC secret is a dev value; never reuse it anywhere else.
+metadata_dir = "/var/lib/garage/meta"
+data_dir = "/var/lib/garage/data"
+db_engine = "sqlite"
+
+replication_factor = 1
+
+rpc_bind_addr = "[::]:3901"
+rpc_public_addr = "127.0.0.1:3901"
+rpc_secret = "9124687b74f0eca75c4f25e691025829a3b36b8a5abf6350e0022a7b52e7343f"
+
+[s3_api]
+s3_region = "garage"
+api_bind_addr = "[::]:3900"
+root_domain = ".s3.garage.localhost"
