@@ -13,7 +13,9 @@ import lat.soulware.sgt.monitoring.application.queries.fieldsheets.criteria.Scan
 import lat.soulware.sgt.monitoring.application.queries.fieldsheets.criteria.ScanUploadSlot;
 import lat.soulware.sgt.monitoring.application.queries.fieldsheets.results.FieldSheetResult;
 import lat.soulware.sgt.monitoring.application.queries.fieldsheets.results.FieldSheetsPageResult;
+import lat.soulware.sgt.monitoring.application.queries.fieldsheets.results.ReadingResult;
 import lat.soulware.sgt.monitoring.application.queries.fieldsheets.results.ScanLinkResult;
+import lat.soulware.sgt.monitoring.application.queries.fieldsheets.results.SupplyResult;
 import lat.soulware.sgt.monitoring.domain.model.valueobjects.EvaluationDate;
 import lat.soulware.sgt.monitoring.domain.model.valueobjects.MeasurementUnit;
 import lat.soulware.sgt.monitoring.domain.model.valueobjects.Quantity;
@@ -29,6 +31,7 @@ import lat.soulware.sgt.monitoring.interfaces.rest.fieldsheets.requests.SupplyRe
 import lat.soulware.sgt.monitoring.interfaces.rest.fieldsheets.responses.FieldSheetResponse;
 import lat.soulware.sgt.monitoring.interfaces.rest.fieldsheets.responses.FieldSheetSummaryResponse;
 import lat.soulware.sgt.monitoring.interfaces.rest.fieldsheets.responses.FieldSheetsPageResponse;
+import lat.soulware.sgt.monitoring.interfaces.rest.fieldsheets.responses.ReadingResponse;
 import lat.soulware.sgt.monitoring.interfaces.rest.fieldsheets.responses.ScanLinkResponse;
 import lat.soulware.sgt.monitoring.interfaces.rest.fieldsheets.responses.SupplyResponse;
 import lat.soulware.sgt.monitoring.publishedlanguage.FieldSheetId;
@@ -153,9 +156,18 @@ public final class FieldSheetWireMapper implements WireMapper {
     }
 
     public static FieldSheetResponse toFieldSheetResponse(FieldSheetResult result) {
-        List<SupplyResponse> usedSupplies = result.usedSupplies().stream()
-            .map(supply -> new SupplyResponse(supply.name(), supply.amount(), supply.unit()))
-            .toList();
+        List<SupplyResponse> usedSupplies = toSupplyResponses(result.usedSupplies());
+        ReadingResult reading = result.reading();
+        boolean isRead = reading != null;
+        ReadingResponse readingResponse = isRead
+            ? new ReadingResponse(
+                reading.beneficiaryDocumentType(),
+                reading.beneficiaryDocumentNumber(),
+                toSupplyResponses(reading.usedSupplies()),
+                reading.evaluationDate(),
+                reading.securementDate()
+            )
+            : null;
 
         return new FieldSheetResponse(
             result.id(),
@@ -167,6 +179,9 @@ public final class FieldSheetWireMapper implements WireMapper {
             usedSupplies,
             result.evaluationDate(),
             result.securementDate(),
+            result.readingStatus(),
+            result.readingAttempts(),
+            readingResponse,
             result.submittedBy(),
             result.submissionDate(),
             result.reviewedBy(),
@@ -176,6 +191,12 @@ public final class FieldSheetWireMapper implements WireMapper {
 
     public static ScanLinkResponse toScanLinkResponse(ScanLinkResult result) {
         return new ScanLinkResponse(result.key(), result.url(), result.expiresAt());
+    }
+
+    private static List<SupplyResponse> toSupplyResponses(List<SupplyResult> supplies) {
+        return supplies.stream()
+            .map(supply -> new SupplyResponse(supply.name(), supply.amount(), supply.unit()))
+            .toList();
     }
 
     private static String blankToNull(String value) {
