@@ -4,16 +4,20 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.timeout;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Supplier;
 
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -23,17 +27,27 @@ import lat.soulware.sgt.monitoring.application.commands.fieldsheets.FieldSheetCo
 import lat.soulware.sgt.monitoring.application.commands.fieldsheets.intent.ApproveFieldSheet;
 import lat.soulware.sgt.monitoring.application.commands.fieldsheets.intent.RejectFieldSheet;
 import lat.soulware.sgt.monitoring.application.commands.fieldsheets.intent.RelinkFieldSheet;
+import lat.soulware.sgt.monitoring.application.commands.fieldsheets.intent.RequestFieldSheetReading;
 import lat.soulware.sgt.monitoring.application.commands.fieldsheets.intent.SubmitFieldSheet;
+import lat.soulware.sgt.monitoring.domain.model.aggregates.FieldSheet;
 import lat.soulware.sgt.monitoring.domain.model.exceptions.RelinkRefusedException;
 import lat.soulware.sgt.monitoring.domain.model.valueobjects.DeliveryOutcome;
 import lat.soulware.sgt.monitoring.domain.model.valueobjects.EvaluationDate;
+import lat.soulware.sgt.monitoring.domain.model.valueobjects.FieldSheetReading;
 import lat.soulware.sgt.monitoring.domain.model.valueobjects.FieldSheetScan;
 import lat.soulware.sgt.monitoring.domain.model.valueobjects.FieldSheetStatus;
+import lat.soulware.sgt.monitoring.domain.model.valueobjects.MeasurementUnit;
+import lat.soulware.sgt.monitoring.domain.model.valueobjects.Quantity;
+import lat.soulware.sgt.monitoring.domain.model.valueobjects.ReadingOutcome;
+import lat.soulware.sgt.monitoring.domain.model.valueobjects.ReadingProgress;
 import lat.soulware.sgt.monitoring.domain.model.valueobjects.RelinkOutcome;
 import lat.soulware.sgt.monitoring.domain.model.valueobjects.RelinkResult;
 import lat.soulware.sgt.monitoring.domain.model.valueobjects.ScanKey;
+import lat.soulware.sgt.monitoring.domain.model.valueobjects.Supply;
+import lat.soulware.sgt.monitoring.domain.model.valueobjects.SupplyName;
 import lat.soulware.sgt.monitoring.domain.model.valueobjects.TaskCode;
 import lat.soulware.sgt.monitoring.domain.repositories.FieldSheetRepository;
+import lat.soulware.sgt.monitoring.domain.services.FieldSheetReader;
 import lat.soulware.sgt.monitoring.domain.services.ScanStore;
 import lat.soulware.sgt.monitoring.domain.services.TaskLedger;
 import lat.soulware.sgt.monitoring.publishedlanguage.FieldSheetId;
@@ -64,6 +78,15 @@ class FieldSheetDeliveryFlowIT extends PostgresIntegrationTest {
     @MockitoBean
     private ScanStore scanStore;
 
+    @MockitoBean
+    private FieldSheetReader fieldSheetReader;
+
+    /** A scan read as nothing, unless a test says what it reads. */
+    @BeforeEach
+    void readNothingByDefault() {
+        when(this.fieldSheetReader.read(any())).thenReturn(new ReadingOutcome(FieldSheetReading.nothingRead()));
+    }
+
     @Autowired
     private FieldSheetCommandService fieldSheetCommandService;
 
@@ -77,6 +100,54 @@ class FieldSheetDeliveryFlowIT extends PostgresIntegrationTest {
         FieldSheetId fieldSheetId = this.fieldSheetCommandService.submit(this.submission());
 
         assertThat(await(() -> this.statusOf(fieldSheetId), FieldSheetStatus.VOIDED)).isEqualTo(FieldSheetStatus.VOIDED);
+    }
+
+    @Test
+    void anAcceptedDeliveryHasItsScanReadForTheReviewer() throws InterruptedException {
+        when(this.taskLedger.registerDelivery(any(), any(), any())).thenReturn(DeliveryOutcome.ACCEPTED);
+        FieldSheetReading reading = new FieldSheetReading(
+            new BeneficiaryLegalDocument(LegalDocumentType.DNI, "45123678"),
+            List.of(new Supply(new SupplyName("Urea"), new Quantity(new BigDecimal("2.5"), MeasurementUnit.KILOGRAM))),
+            new EvaluationDate(LocalDateTime.of(2026, 9, 1, 10, 30)),
+            null
+        );
+        when(this.fieldSheetReader.read(any())).thenReturn(new ReadingOutcome(reading));
+
+        FieldSheetId fieldSheetId = this.fieldSheetCommandService.submit(this.submission());
+
+        assertThat(await(() -> this.fieldSheetRepository.getById(fieldSheetId).getReading(), Optional.of(reading))).contains(reading);
+        assertThat(this.fieldSheetRepository.getById(fieldSheetId).getReadingProgress()).isEqualTo(new ReadingProgress.Done(reading));
+        assertThat(this.fieldSheetRepository.getById(fieldSheetId).getBeneficiaryLegalDocument()).isNull();
+    }
+
+    @Test
+    void aScanIsReadWhateverPoiAnswers() throws InterruptedException {
+        when(this.taskLedger.registerDelivery(any(), any(), any())).thenReturn(DeliveryOutcome.REFUSED);
+
+        FieldSheetId fieldSheetId = this.fieldSheetCommandService.submit(this.submission());
+
+        ReadingProgress read = new ReadingProgress.Done(FieldSheetReading.nothingRead());
+        assertThat(await(() -> this.readingProgressOf(fieldSheetId), read)).isEqualTo(read);
+        assertThat(this.statusOf(fieldSheetId)).isEqualTo(FieldSheetStatus.VOIDED);
+    }
+
+    @Test
+    void aReadingWhoseEveryAttemptFailsIsGivenUpUntilRequestedAgain() throws InterruptedException {
+        when(this.taskLedger.registerDelivery(any(), any(), any())).thenReturn(DeliveryOutcome.ACCEPTED);
+        when(this.fieldSheetReader.read(any())).thenReturn(ReadingOutcome.failure());
+        FieldSheetId fieldSheetId = this.fieldSheetCommandService.submit(this.submission());
+
+        ReadingProgress progress = await(() -> this.readingProgressOf(fieldSheetId), new ReadingProgress.Failed());
+
+        assertThat(progress).isEqualTo(new ReadingProgress.Failed());
+        verify(this.fieldSheetReader, times(FieldSheet.MAX_READING_ATTEMPTS)).read(any());
+
+        FieldSheetReading reading = new FieldSheetReading(null, List.of(), null, null);
+        when(this.fieldSheetReader.read(any())).thenReturn(new ReadingOutcome(reading));
+        this.fieldSheetCommandService.requestReading(new RequestFieldSheetReading(fieldSheetId));
+
+        assertThat(await(() -> this.readingProgressOf(fieldSheetId), new ReadingProgress.Done(reading))).isEqualTo(new ReadingProgress.Done(reading));
+        assertThat(this.fieldSheetRepository.getById(fieldSheetId).getReading()).contains(reading);
     }
 
     @Test
@@ -141,6 +212,10 @@ class FieldSheetDeliveryFlowIT extends PostgresIntegrationTest {
         assertThatThrownBy(() -> this.fieldSheetCommandService.relink(new RelinkFieldSheet(fieldSheetId, OTHER_TASK)))
             .isInstanceOf(RelinkRefusedException.class);
         assertThat(this.fieldSheetRepository.getById(fieldSheetId).getTaskCode()).isEqualTo(TASK);
+    }
+
+    private ReadingProgress readingProgressOf(FieldSheetId fieldSheetId) {
+        return this.fieldSheetRepository.getById(fieldSheetId).getReadingProgress();
     }
 
     private FieldSheetStatus statusOf(FieldSheetId fieldSheetId) {

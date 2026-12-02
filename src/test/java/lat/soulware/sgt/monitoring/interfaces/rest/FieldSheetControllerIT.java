@@ -11,9 +11,13 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import java.math.BigDecimal;
+import java.time.Instant;
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.UUID;
 
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -24,10 +28,21 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 
 import lat.soulware.sgt.monitoring.domain.model.exceptions.ScanNotUploadedException;
+import lat.soulware.sgt.monitoring.domain.model.valueobjects.DeliveryOutcome;
+import lat.soulware.sgt.monitoring.domain.model.valueobjects.EvaluationDate;
+import lat.soulware.sgt.monitoring.domain.model.valueobjects.FieldSheetReading;
 import lat.soulware.sgt.monitoring.domain.model.valueobjects.FieldSheetScan;
+import lat.soulware.sgt.monitoring.domain.model.valueobjects.MeasurementUnit;
+import lat.soulware.sgt.monitoring.domain.model.valueobjects.Quantity;
+import lat.soulware.sgt.monitoring.domain.model.valueobjects.ReadingOutcome;
 import lat.soulware.sgt.monitoring.domain.model.valueobjects.ScanKey;
+import lat.soulware.sgt.monitoring.domain.model.valueobjects.Supply;
+import lat.soulware.sgt.monitoring.domain.model.valueobjects.SupplyName;
+import lat.soulware.sgt.monitoring.domain.services.FieldSheetReader;
 import lat.soulware.sgt.monitoring.domain.services.ScanStore;
 import lat.soulware.sgt.monitoring.domain.services.TaskLedger;
+import lat.soulware.sgt.people.publishedlanguage.BeneficiaryLegalDocument;
+import lat.soulware.sgt.people.publishedlanguage.LegalDocumentType;
 import lat.soulware.sgt.support.PostgresIntegrationTest;
 import lat.soulware.sgt.support.TestTokens;
 
@@ -54,6 +69,15 @@ class FieldSheetControllerIT extends PostgresIntegrationTest {
 
     @MockitoBean
     private ScanStore scanStore;
+
+    @MockitoBean
+    private FieldSheetReader fieldSheetReader;
+
+    /** A scan read as nothing, unless a test says what it reads. */
+    @BeforeEach
+    void readNothingByDefault() {
+        when(this.fieldSheetReader.read(any())).thenReturn(new ReadingOutcome(FieldSheetReading.nothingRead()));
+    }
 
     @Test
     void theApiDocsAreServedWithoutAToken() throws Exception {
@@ -97,6 +121,53 @@ class FieldSheetControllerIT extends PostgresIntegrationTest {
         this.mockMvc.perform(get("/api/v1/field-sheets/{id}/scan", id).header("Authorization", asReviewer()))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.key").value(SCAN_KEY));
+    }
+
+    @Test
+    void aDeliveredFieldSheetShowsWhatItsScanWasReadToSay() throws Exception {
+        ScanKey key = new ScanKey(SCAN_KEY);
+        when(this.scanStore.inspect(key)).thenReturn(new FieldSheetScan(key, 1024));
+        when(this.taskLedger.registerDelivery(any(), any(), any())).thenReturn(DeliveryOutcome.ACCEPTED);
+        when(this.fieldSheetReader.read(key)).thenReturn(new ReadingOutcome(new FieldSheetReading(
+            new BeneficiaryLegalDocument(LegalDocumentType.DNI, "45123678"),
+            List.of(new Supply(new SupplyName("Urea"), new Quantity(new BigDecimal("2.5"), MeasurementUnit.KILOGRAM))),
+            new EvaluationDate(LocalDateTime.of(2026, 9, 1, 10, 30)),
+            null
+        )));
+        String created = this.submit(asFieldAgent())
+            .andExpect(status().isCreated())
+            .andReturn()
+            .getResponse()
+            .getContentAsString();
+        String id = created.replaceAll(".*\"id\":\"([^\"]+)\".*", "$1");
+
+        this.awaitReading(id)
+            .andExpect(jsonPath("$.status").value("DELIVERED"))
+            .andExpect(jsonPath("$.readingStatus").value("DONE"))
+            .andExpect(jsonPath("$.readingAttempts").doesNotExist())
+            .andExpect(jsonPath("$.reading.beneficiaryDocumentType").value("DNI"))
+            .andExpect(jsonPath("$.reading.beneficiaryDocumentNumber").value("45123678"))
+            .andExpect(jsonPath("$.reading.usedSupplies[0].name").value("Urea"))
+            .andExpect(jsonPath("$.reading.usedSupplies[0].unit").value("KILOGRAM"))
+            .andExpect(jsonPath("$.reading.evaluationDate").value(startsWith("2026-09-01T10:30")))
+            .andExpect(jsonPath("$.beneficiaryDocumentNumber").doesNotExist());
+    }
+
+    @Test
+    void aReadingUnderWayIsNotRequestedAgain() throws Exception {
+        ScanKey key = new ScanKey(SCAN_KEY);
+        when(this.scanStore.inspect(key)).thenReturn(new FieldSheetScan(key, 1024));
+        String created = this.submit(asFieldAgent()).andReturn().getResponse().getContentAsString();
+        String id = created.replaceAll(".*\"id\":\"([^\"]+)\".*", "$1");
+
+        this.mockMvc.perform(post("/api/v1/field-sheets/{id}/reading", id).header("Authorization", asReviewer()))
+            .andExpect(status().is4xxClientError());
+    }
+
+    @Test
+    void aFieldAgentCannotRequestAReading() throws Exception {
+        this.mockMvc.perform(post("/api/v1/field-sheets/{id}/reading", UUID.randomUUID()).header("Authorization", asFieldAgent()))
+            .andExpect(status().isForbidden());
     }
 
     @Test
@@ -183,6 +254,17 @@ class FieldSheetControllerIT extends PostgresIntegrationTest {
         String unknown = "Bearer " + TestTokens.person(FIELD_AGENT, "field-agent", "auditor");
 
         this.submit(unknown).andExpect(status().isForbidden());
+    }
+
+    /** Reads the field sheet until its scan was read, or the listeners had long enough to read it. */
+    private ResultActions awaitReading(String id) throws Exception {
+        Instant deadline = Instant.now().plusSeconds(10);
+        ResultActions read = this.mockMvc.perform(get("/api/v1/field-sheets/{id}", id).header("Authorization", asReviewer()));
+        while (!read.andReturn().getResponse().getContentAsString().contains("\"readingStatus\":\"DONE\"") && Instant.now().isBefore(deadline)) {
+            Thread.sleep(50);
+            read = this.mockMvc.perform(get("/api/v1/field-sheets/{id}", id).header("Authorization", asReviewer()));
+        }
+        return read;
     }
 
     private int numberOf(ResultActions submission) throws Exception {

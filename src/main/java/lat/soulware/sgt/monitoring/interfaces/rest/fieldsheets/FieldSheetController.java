@@ -139,6 +139,14 @@ public class FieldSheetController {
         return this.fieldSheet(fieldSheetId);
     }
 
+    @Operation(summary = "Starts a field sheet's reading by hand, when it failed or was never requested, and returns the field sheet")
+    @PostMapping("/field-sheets/{fieldSheetId}/reading")
+    public FieldSheetResponse requestReading(@PathVariable UUID fieldSheetId, Caller caller) {
+        this.fieldSheetCommandService.requestReading(FieldSheetWireMapper.toRequestFieldSheetReading(fieldSheetId, caller));
+
+        return this.fieldSheet(fieldSheetId);
+    }
+
     @Operation(summary = "Relinks a field sheet to another task and returns it")
     @PostMapping("/field-sheets/{fieldSheetId}/relink")
     public FieldSheetResponse relink(

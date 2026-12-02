@@ -135,6 +135,8 @@ public abstract class PostgresIntegrationTest {
         registry.add("monitoring.scans.bucket", () -> "field-sheets");
         registry.add("monitoring.scans.access-key", () -> "unused-in-tests");
         registry.add("monitoring.scans.secret-key", () -> "unused-in-tests");
+        registry.add("monitoring.reader.base-url", () -> "http://reader.invalid");
+        registry.add("monitoring.reader.model", () -> "unused-in-tests");
         registry.add("spring.security.oauth2.resourceserver.jwt.issuer-uri", TestTokens::issuer);
         registry.add("spring.security.oauth2.resourceserver.jwt.audiences", () -> TestTokens.AUDIENCE);
     }

@@ -33,6 +33,7 @@
         <testcontainers.version>2.0.5</testcontainers.version>
         <aws-sdk.version>2.30.0</aws-sdk.version>
         <springdoc.version>3.1.1</springdoc.version>
+        <pdfbox.version>3.0.8</pdfbox.version>
     </properties>
     <dependencies>
         <dependency>
@@ -71,6 +72,11 @@
         <dependency>
             <groupId>software.amazon.awssdk</groupId>
             <artifactId>s3</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.apache.pdfbox</groupId>
+            <artifactId>pdfbox</artifactId>
+            <version>${pdfbox.version}</version>
         </dependency>
         <dependency>
             <groupId>org.springframework.modulith</groupId>

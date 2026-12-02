@@ -19,6 +19,7 @@ import lat.soulware.sgt.monitoring.application.queries.fieldsheets.projections.F
 import lat.soulware.sgt.monitoring.application.queries.fieldsheets.results.FieldSheetResult;
 import lat.soulware.sgt.monitoring.application.queries.fieldsheets.results.FieldSheetSummaryResult;
 import lat.soulware.sgt.monitoring.application.queries.fieldsheets.results.FieldSheetsPageResult;
+import lat.soulware.sgt.monitoring.application.queries.fieldsheets.results.ReadingResult;
 import lat.soulware.sgt.monitoring.application.queries.fieldsheets.results.SupplyResult;
 
 /** Reads field sheets straight from their tables. */
@@ -54,13 +55,21 @@ public class JdbcFieldSheetProjection implements FieldSheetProjection {
 
     private static final String FIND_BY_ID = """
         SELECT id, code, task_code, status, beneficiary_document_type, beneficiary_document_number,
-            evaluation_date, securement_date, submitted_by, submission_date, reviewed_by, review_date
+            evaluation_date, securement_date, submitted_by, submission_date, reviewed_by, review_date,
+            reading_status, reading_attempts, read_beneficiary_document_type, read_beneficiary_document_number,
+            read_evaluation_date, read_securement_date
         FROM field_sheets
         WHERE id = :id""";
 
     private static final String FIND_SUPPLIES = """
         SELECT name, amount, unit
         FROM field_sheet_supplies
+        WHERE field_sheet_id = :id
+        ORDER BY position""";
+
+    private static final String FIND_READ_SUPPLIES = """
+        SELECT name, amount, unit
+        FROM field_sheet_read_supplies
         WHERE field_sheet_id = :id
         ORDER BY position""";
 
@@ -114,13 +123,10 @@ public class JdbcFieldSheetProjection implements FieldSheetProjection {
     @Override
     public Optional<FieldSheetResult> findById(FieldSheetById criteria) {
         MapSqlParameterSource parameters = new MapSqlParameterSource("id", criteria.id());
-        List<SupplyResult> supplies = this.jdbc.query(FIND_SUPPLIES, parameters, (row, rowNumber) -> new SupplyResult(
-            row.getString("name"),
-            row.getBigDecimal("amount"),
-            row.getString("unit")
-        ));
+        List<SupplyResult> supplies = this.jdbc.query(FIND_SUPPLIES, parameters, JdbcFieldSheetProjection::toSupply);
+        List<SupplyResult> readSupplies = this.jdbc.query(FIND_READ_SUPPLIES, parameters, JdbcFieldSheetProjection::toSupply);
 
-        return this.jdbc.query(FIND_BY_ID, parameters, (row, rowNumber) -> this.toResult(row, supplies))
+        return this.jdbc.query(FIND_BY_ID, parameters, (row, rowNumber) -> this.toResult(row, supplies, readSupplies))
             .stream()
             .findFirst();
     }
@@ -134,7 +140,28 @@ public class JdbcFieldSheetProjection implements FieldSheetProjection {
             .findFirst();
     }
 
-    private FieldSheetResult toResult(ResultSet row, List<SupplyResult> supplies) throws SQLException {
+    private static SupplyResult toSupply(ResultSet row, int rowNumber) throws SQLException {
+        return new SupplyResult(row.getString("name"), row.getBigDecimal("amount"), row.getString("unit"));
+    }
+
+    private static ReadingResult toReading(ResultSet row, List<SupplyResult> readSupplies) throws SQLException {
+        if (!"DONE".equals(row.getString("reading_status"))) {
+            return null;
+        }
+        return new ReadingResult(
+            row.getString("read_beneficiary_document_type"),
+            row.getString("read_beneficiary_document_number"),
+            readSupplies,
+            row.getObject("read_evaluation_date", LocalDateTime.class),
+            row.getObject("read_securement_date", LocalDateTime.class)
+        );
+    }
+
+    private FieldSheetResult toResult(
+        ResultSet row,
+        List<SupplyResult> supplies,
+        List<SupplyResult> readSupplies
+    ) throws SQLException {
         return new FieldSheetResult(
             row.getObject("id", UUID.class),
             row.getString("code"),
@@ -145,6 +172,9 @@ public class JdbcFieldSheetProjection implements FieldSheetProjection {
             supplies,
             row.getObject("evaluation_date", LocalDateTime.class),
             row.getObject("securement_date", LocalDateTime.class),
+            row.getString("reading_status"),
+            row.getObject("reading_attempts", Integer.class),
+            toReading(row, readSupplies),
             row.getObject("submitted_by", UUID.class),
             row.getObject("submission_date", LocalDateTime.class),
             row.getObject("reviewed_by", UUID.class),

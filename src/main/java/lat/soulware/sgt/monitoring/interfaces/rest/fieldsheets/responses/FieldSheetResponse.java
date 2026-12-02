@@ -16,6 +16,10 @@ import java.util.UUID;
  * @param usedSupplies              the inputs used, empty until approved
  * @param evaluationDate            when the evaluation took place, null until approved
  * @param securementDate            the securement date, null until approved or when none is stated
+ * @param readingStatus             where the automatic reading of its scan stands: NONE, STARTED, DONE
+ *                                  or FAILED
+ * @param readingAttempts           the tries made so far while the reading is STARTED, null otherwise
+ * @param reading                   what its scan was read to say, present only once the reading is DONE
  * @param submittedBy               the field agent who submitted it
  * @param submissionDate            when it was submitted
  * @param reviewedBy                who reviewed it, null until reviewed
@@ -31,6 +35,9 @@ public record FieldSheetResponse(
     List<SupplyResponse> usedSupplies,
     LocalDateTime evaluationDate,
     LocalDateTime securementDate,
+    String readingStatus,
+    Integer readingAttempts,
+    ReadingResponse reading,
     UUID submittedBy,
     LocalDateTime submissionDate,
     UUID reviewedBy,
