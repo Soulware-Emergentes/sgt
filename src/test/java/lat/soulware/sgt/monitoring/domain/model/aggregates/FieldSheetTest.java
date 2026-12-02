@@ -24,6 +24,7 @@ import lat.soulware.sgt.monitoring.domain.model.exceptions.InvalidReadingAttempt
 import lat.soulware.sgt.monitoring.domain.model.exceptions.MissingReadingException;
 import lat.soulware.sgt.monitoring.domain.model.exceptions.InvalidTaskCodeException;
 import lat.soulware.sgt.monitoring.domain.model.exceptions.MissingBeneficiaryException;
+import lat.soulware.sgt.monitoring.domain.model.exceptions.ReadingNotRequestableException;
 import lat.soulware.sgt.monitoring.domain.model.exceptions.ReviewerIsSubmitterException;
 import lat.soulware.sgt.monitoring.domain.model.valueobjects.EvaluationDate;
 import lat.soulware.sgt.monitoring.domain.model.valueobjects.FieldSheetCode;
@@ -209,6 +210,36 @@ class FieldSheetTest {
     }
 
     @Test
+    void aFailedReadingIsRequestedAgainByHand() {
+        FieldSheet fieldSheet = failedReading();
+
+        fieldSheet.requestReading();
+
+        assertEquals(new ReadingProgress.Started(1), fieldSheet.getReadingProgress());
+        assertInstanceOf(FieldSheetReadingStarted.class, fieldSheet.pullDomainEvents().getLast());
+    }
+
+    @Test
+    void aReadingUnderWayOrDoneIsNotRequested() {
+        FieldSheet underWay = reviewable();
+        FieldSheet done = reviewable();
+        done.recordReadingAttempt(new ReadingOutcome(READING));
+
+        assertThrows(ReadingNotRequestableException.class, underWay::requestReading);
+        assertThrows(ReadingNotRequestableException.class, done::requestReading);
+    }
+
+    @Test
+    void aFieldSheetSubmittedBeforeScansWereReadIsReadOnRequest() {
+        FieldSheet fieldSheet = reconstitutedAs(new FieldSheetCode(7, new SubmissionYear(2026)));
+
+        fieldSheet.requestReading();
+
+        assertEquals(new ReadingProgress.Started(1), fieldSheet.getReadingProgress());
+        assertInstanceOf(FieldSheetReadingStarted.class, fieldSheet.pullDomainEvents().getFirst());
+    }
+
+    @Test
     void anOutcomeOfAReadingNotUnderWayChangesNothing() {
         FieldSheet fieldSheet = reviewable();
         fieldSheet.recordReadingAttempt(new ReadingOutcome(READING));
@@ -333,6 +364,16 @@ class FieldSheetTest {
     private static FieldSheet reviewable() {
         FieldSheet fieldSheet = submitted();
         fieldSheet.recordDeliveryAccepted();
+        fieldSheet.pullDomainEvents();
+        return fieldSheet;
+    }
+
+    /** A field sheet poi accepted, whose every reading attempt failed. */
+    private static FieldSheet failedReading() {
+        FieldSheet fieldSheet = reviewable();
+        for (int attempt = 1; attempt <= FieldSheet.MAX_READING_ATTEMPTS; attempt++) {
+            fieldSheet.recordReadingAttempt(ReadingOutcome.failure());
+        }
         fieldSheet.pullDomainEvents();
         return fieldSheet;
     }

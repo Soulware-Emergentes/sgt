@@ -21,6 +21,7 @@ import lat.soulware.sgt.monitoring.domain.model.exceptions.MissingScanException;
 import lat.soulware.sgt.monitoring.domain.model.exceptions.MissingSubmissionDateException;
 import lat.soulware.sgt.monitoring.domain.model.exceptions.MissingSubmitterException;
 import lat.soulware.sgt.monitoring.domain.model.exceptions.MissingTaskCodeException;
+import lat.soulware.sgt.monitoring.domain.model.exceptions.ReadingNotRequestableException;
 import lat.soulware.sgt.monitoring.domain.model.exceptions.ReviewBeforeSubmissionException;
 import lat.soulware.sgt.monitoring.domain.model.exceptions.ReviewerIsSubmitterException;
 import lat.soulware.sgt.monitoring.domain.model.valueobjects.EvaluationDate;
@@ -325,6 +326,21 @@ public class FieldSheet extends AggregateRoot<FieldSheetId> {
         } else {
             this.readingProgress = new ReadingProgress.Failed();
         }
+    }
+
+    /**
+     * Starts the reading by hand, from its first attempt: one that failed, or one never requested
+     * because the field sheet was submitted before scans were read on submission.
+     *
+     * @throws ReadingNotRequestableException if the reading is under way or done
+     */
+    public void requestReading() {
+        boolean isRequestable = this.readingProgress instanceof ReadingProgress.Failed
+            || this.readingProgress instanceof ReadingProgress.NotRequested;
+        if (!isRequestable) {
+            throw new ReadingNotRequestableException(this.id, this.readingProgress);
+        }
+        this.startReading(new ReadingProgress.Started(1));
     }
 
     private void startReading(ReadingProgress.Started attempt) {

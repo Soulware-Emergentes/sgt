@@ -27,6 +27,7 @@ import lat.soulware.sgt.monitoring.application.commands.fieldsheets.FieldSheetCo
 import lat.soulware.sgt.monitoring.application.commands.fieldsheets.intent.ApproveFieldSheet;
 import lat.soulware.sgt.monitoring.application.commands.fieldsheets.intent.RejectFieldSheet;
 import lat.soulware.sgt.monitoring.application.commands.fieldsheets.intent.RelinkFieldSheet;
+import lat.soulware.sgt.monitoring.application.commands.fieldsheets.intent.RequestFieldSheetReading;
 import lat.soulware.sgt.monitoring.application.commands.fieldsheets.intent.SubmitFieldSheet;
 import lat.soulware.sgt.monitoring.domain.model.aggregates.FieldSheet;
 import lat.soulware.sgt.monitoring.domain.model.exceptions.RelinkRefusedException;
@@ -131,7 +132,7 @@ class FieldSheetDeliveryFlowIT extends PostgresIntegrationTest {
     }
 
     @Test
-    void aReadingWhoseEveryAttemptFailsIsGivenUp() throws InterruptedException {
+    void aReadingWhoseEveryAttemptFailsIsGivenUpUntilRequestedAgain() throws InterruptedException {
         when(this.taskLedger.registerDelivery(any(), any(), any())).thenReturn(DeliveryOutcome.ACCEPTED);
         when(this.fieldSheetReader.read(any())).thenReturn(ReadingOutcome.failure());
         FieldSheetId fieldSheetId = this.fieldSheetCommandService.submit(this.submission());
@@ -140,6 +141,13 @@ class FieldSheetDeliveryFlowIT extends PostgresIntegrationTest {
 
         assertThat(progress).isEqualTo(new ReadingProgress.Failed());
         verify(this.fieldSheetReader, times(FieldSheet.MAX_READING_ATTEMPTS)).read(any());
+
+        FieldSheetReading reading = new FieldSheetReading(null, List.of(), null, null);
+        when(this.fieldSheetReader.read(any())).thenReturn(new ReadingOutcome(reading));
+        this.fieldSheetCommandService.requestReading(new RequestFieldSheetReading(fieldSheetId));
+
+        assertThat(await(() -> this.readingProgressOf(fieldSheetId), new ReadingProgress.Done(reading))).isEqualTo(new ReadingProgress.Done(reading));
+        assertThat(this.fieldSheetRepository.getById(fieldSheetId).getReading()).contains(reading);
     }
 
     @Test

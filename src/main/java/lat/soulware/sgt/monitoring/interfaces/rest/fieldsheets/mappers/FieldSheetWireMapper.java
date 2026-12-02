@@ -6,6 +6,7 @@ import java.util.UUID;
 import lat.soulware.sgt.monitoring.application.commands.fieldsheets.intent.ApproveFieldSheet;
 import lat.soulware.sgt.monitoring.application.commands.fieldsheets.intent.RejectFieldSheet;
 import lat.soulware.sgt.monitoring.application.commands.fieldsheets.intent.RelinkFieldSheet;
+import lat.soulware.sgt.monitoring.application.commands.fieldsheets.intent.RequestFieldSheetReading;
 import lat.soulware.sgt.monitoring.application.commands.fieldsheets.intent.SubmitFieldSheet;
 import lat.soulware.sgt.monitoring.application.queries.fieldsheets.criteria.FieldSheetById;
 import lat.soulware.sgt.monitoring.application.queries.fieldsheets.criteria.FieldSheetsPage;
@@ -91,6 +92,12 @@ public final class FieldSheetWireMapper implements WireMapper {
             new FieldSheetId(fieldSheetId),
             new GeneralManagementAssistantId(caller.actingAs(Role.GENERAL_MANAGEMENT_ASSISTANT))
         );
+    }
+
+    /** Only a general management assistant requests a reading, so the caller must act as one. */
+    public static RequestFieldSheetReading toRequestFieldSheetReading(UUID fieldSheetId, Caller caller) {
+        caller.actingAs(Role.GENERAL_MANAGEMENT_ASSISTANT);
+        return new RequestFieldSheetReading(new FieldSheetId(fieldSheetId));
     }
 
     public static RelinkFieldSheet toRelinkFieldSheet(UUID fieldSheetId, RelinkFieldSheetRequest request) {

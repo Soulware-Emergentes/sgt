@@ -154,6 +154,23 @@ class FieldSheetControllerIT extends PostgresIntegrationTest {
     }
 
     @Test
+    void aReadingUnderWayIsNotRequestedAgain() throws Exception {
+        ScanKey key = new ScanKey(SCAN_KEY);
+        when(this.scanStore.inspect(key)).thenReturn(new FieldSheetScan(key, 1024));
+        String created = this.submit(asFieldAgent()).andReturn().getResponse().getContentAsString();
+        String id = created.replaceAll(".*\"id\":\"([^\"]+)\".*", "$1");
+
+        this.mockMvc.perform(post("/api/v1/field-sheets/{id}/reading", id).header("Authorization", asReviewer()))
+            .andExpect(status().is4xxClientError());
+    }
+
+    @Test
+    void aFieldAgentCannotRequestAReading() throws Exception {
+        this.mockMvc.perform(post("/api/v1/field-sheets/{id}/reading", UUID.randomUUID()).header("Authorization", asFieldAgent()))
+            .andExpect(status().isForbidden());
+    }
+
+    @Test
     void eachSubmissionIsNumberedAfterTheYearsLast() throws Exception {
         ScanKey key = new ScanKey(SCAN_KEY);
         when(this.scanStore.inspect(key)).thenReturn(new FieldSheetScan(key, 1024));
