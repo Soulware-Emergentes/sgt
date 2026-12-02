@@ -56,6 +56,16 @@ cp .env.example .env
 
 The database properties in `application.properties` have no fallback defaults. A missing `DB_URL` or `FLYWAY_URL` fails at startup rather than silently connecting somewhere unintended.
 
+## Setting up the scan store
+
+Field sheets' scanned PDFs live in an S3-compatible object store. The browser uploads and opens them through presigned links sgt hands out, so the store must be reachable from the browser and allow the web app's origin. Locally that store is a single-node [Garage](https://garagehq.deuxfleurs.fr/) in Docker:
+
+```sh
+scripts/scans/start-garage.sh
+```
+
+The first run lays out the node, creates the `field-sheets` bucket, imports the dev key `.env.example` already names, and allows `http://localhost:4200` to `PUT` and `GET`. Later runs only start the container again; the data stays in the `sgt-garage-meta` and `sgt-garage-data` volumes.
+
 ## Running
 
 In VS Code, run the **Sgt (Spring Boot)** configuration. It automatically reads `.env` through the `envFile` setting in [`.vscode/launch.json`](.vscode/launch.json).
