@@ -5,6 +5,7 @@ import org.springframework.stereotype.Service;
 import lat.soulware.sgt.monitoring.application.commands.fieldsheets.handlers.ApproveFieldSheetHandler;
 import lat.soulware.sgt.monitoring.application.commands.fieldsheets.handlers.CompleteTaskHandler;
 import lat.soulware.sgt.monitoring.application.commands.fieldsheets.handlers.DeliverFieldSheetHandler;
+import lat.soulware.sgt.monitoring.application.commands.fieldsheets.handlers.ReadFieldSheetHandler;
 import lat.soulware.sgt.monitoring.application.commands.fieldsheets.handlers.ReopenTaskHandler;
 import lat.soulware.sgt.monitoring.application.commands.fieldsheets.handlers.RejectFieldSheetHandler;
 import lat.soulware.sgt.monitoring.application.commands.fieldsheets.handlers.RelinkFieldSheetHandler;
@@ -12,6 +13,7 @@ import lat.soulware.sgt.monitoring.application.commands.fieldsheets.handlers.Sub
 import lat.soulware.sgt.monitoring.application.commands.fieldsheets.intent.ApproveFieldSheet;
 import lat.soulware.sgt.monitoring.application.commands.fieldsheets.intent.CompleteTask;
 import lat.soulware.sgt.monitoring.application.commands.fieldsheets.intent.DeliverFieldSheet;
+import lat.soulware.sgt.monitoring.application.commands.fieldsheets.intent.ReadFieldSheet;
 import lat.soulware.sgt.monitoring.application.commands.fieldsheets.intent.ReopenTask;
 import lat.soulware.sgt.monitoring.application.commands.fieldsheets.intent.RejectFieldSheet;
 import lat.soulware.sgt.monitoring.application.commands.fieldsheets.intent.RelinkFieldSheet;
@@ -30,6 +32,7 @@ public class FieldSheetCommandService implements CommandService {
     private final DeliverFieldSheetHandler deliverFieldSheetHandler;
     private final CompleteTaskHandler completeTaskHandler;
     private final ReopenTaskHandler reopenTaskHandler;
+    private final ReadFieldSheetHandler readFieldSheetHandler;
 
     public FieldSheetCommandService(
         SubmitFieldSheetHandler submitFieldSheetHandler,
@@ -38,7 +41,8 @@ public class FieldSheetCommandService implements CommandService {
         RelinkFieldSheetHandler relinkFieldSheetHandler,
         DeliverFieldSheetHandler deliverFieldSheetHandler,
         CompleteTaskHandler completeTaskHandler,
-        ReopenTaskHandler reopenTaskHandler
+        ReopenTaskHandler reopenTaskHandler,
+        ReadFieldSheetHandler readFieldSheetHandler
     ) {
         this.submitFieldSheetHandler = submitFieldSheetHandler;
         this.approveFieldSheetHandler = approveFieldSheetHandler;
@@ -47,6 +51,7 @@ public class FieldSheetCommandService implements CommandService {
         this.deliverFieldSheetHandler = deliverFieldSheetHandler;
         this.completeTaskHandler = completeTaskHandler;
         this.reopenTaskHandler = reopenTaskHandler;
+        this.readFieldSheetHandler = readFieldSheetHandler;
     }
 
     public FieldSheetId submit(SubmitFieldSheet command) {
@@ -75,5 +80,9 @@ public class FieldSheetCommandService implements CommandService {
 
     public void reopenTask(ReopenTask command) {
         this.reopenTaskHandler.handle(command);
+    }
+
+    public void read(ReadFieldSheet command) {
+        this.readFieldSheetHandler.handle(command);
     }
 }

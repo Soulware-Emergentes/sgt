@@ -15,8 +15,18 @@ import jakarta.persistence.JoinColumn;
 import jakarta.persistence.OrderColumn;
 import jakarta.persistence.Table;
 
-/** The row storing a field sheet, with its supplies in order. */
+import org.hibernate.annotations.DynamicUpdate;
+
+/**
+ * The row storing a field sheet, with its supplies in order, and what its scan was read to say.
+ *
+ * <p>Updates write only the columns that changed. A field sheet's delivery and the reading of its scan
+ * run at once after it is submitted, each loading and saving the whole field sheet; writing every
+ * column would let whichever saves last put back what the other changed. They change different
+ * columns, so each keeps the other's change.
+ */
 @Entity
+@DynamicUpdate
 @Table(name = "field_sheets")
 public class FieldSheetEntity {
 
@@ -40,6 +50,24 @@ public class FieldSheetEntity {
 
     @Column(name = "securement_date")
     private LocalDateTime securementDate;
+
+    @Column(name = "reading_status", nullable = false)
+    private String readingStatus;
+
+    @Column(name = "reading_attempts", nullable = false)
+    private Integer readingAttempts;
+
+    @Column(name = "read_beneficiary_document_type")
+    private String readBeneficiaryDocumentType;
+
+    @Column(name = "read_beneficiary_document_number")
+    private String readBeneficiaryDocumentNumber;
+
+    @Column(name = "read_evaluation_date")
+    private LocalDateTime readEvaluationDate;
+
+    @Column(name = "read_securement_date")
+    private LocalDateTime readSecurementDate;
 
     @Column(name = "scan_key", nullable = false)
     private String scanKey;
@@ -67,6 +95,11 @@ public class FieldSheetEntity {
     @OrderColumn(name = "position")
     private List<SupplyRow> supplies = new ArrayList<>();
 
+    @ElementCollection(fetch = FetchType.EAGER)
+    @CollectionTable(name = "field_sheet_read_supplies", joinColumns = @JoinColumn(name = "field_sheet_id"))
+    @OrderColumn(name = "position")
+    private List<SupplyRow> readSupplies = new ArrayList<>();
+
     /** For JPA. */
     protected FieldSheetEntity() {
     }
@@ -79,6 +112,7 @@ public class FieldSheetEntity {
         String beneficiaryDocumentNumber,
         LocalDateTime evaluationDate,
         LocalDateTime securementDate,
+        ReadingColumns reading,
         String scanKey,
         long scanSize,
         UUID submittedBy,
@@ -95,6 +129,13 @@ public class FieldSheetEntity {
         this.beneficiaryDocumentNumber = beneficiaryDocumentNumber;
         this.evaluationDate = evaluationDate;
         this.securementDate = securementDate;
+        this.readingStatus = reading.status();
+        this.readingAttempts = reading.attempts();
+        this.readBeneficiaryDocumentType = reading.beneficiaryDocumentType();
+        this.readBeneficiaryDocumentNumber = reading.beneficiaryDocumentNumber();
+        this.readEvaluationDate = reading.evaluationDate();
+        this.readSecurementDate = reading.securementDate();
+        this.readSupplies = new ArrayList<>(reading.supplies());
         this.scanKey = scanKey;
         this.scanSize = scanSize;
         this.submittedBy = submittedBy;
@@ -131,6 +172,18 @@ public class FieldSheetEntity {
 
     public LocalDateTime getSecurementDate() {
         return this.securementDate;
+    }
+
+    public ReadingColumns getReading() {
+        return new ReadingColumns(
+            this.readingStatus,
+            this.readingAttempts,
+            this.readBeneficiaryDocumentType,
+            this.readBeneficiaryDocumentNumber,
+            this.readEvaluationDate,
+            this.readSecurementDate,
+            this.readSupplies
+        );
     }
 
     public String getScanKey() {

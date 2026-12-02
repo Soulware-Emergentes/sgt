@@ -14,6 +14,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import java.util.List;
 import java.util.UUID;
 
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -24,8 +25,11 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 
 import lat.soulware.sgt.monitoring.domain.model.exceptions.ScanNotUploadedException;
+import lat.soulware.sgt.monitoring.domain.model.valueobjects.FieldSheetReading;
 import lat.soulware.sgt.monitoring.domain.model.valueobjects.FieldSheetScan;
+import lat.soulware.sgt.monitoring.domain.model.valueobjects.ReadingOutcome;
 import lat.soulware.sgt.monitoring.domain.model.valueobjects.ScanKey;
+import lat.soulware.sgt.monitoring.domain.services.FieldSheetReader;
 import lat.soulware.sgt.monitoring.domain.services.ScanStore;
 import lat.soulware.sgt.monitoring.domain.services.TaskLedger;
 import lat.soulware.sgt.support.PostgresIntegrationTest;
@@ -54,6 +58,15 @@ class FieldSheetControllerIT extends PostgresIntegrationTest {
 
     @MockitoBean
     private ScanStore scanStore;
+
+    @MockitoBean
+    private FieldSheetReader fieldSheetReader;
+
+    /** A scan read as nothing, unless a test says what it reads. */
+    @BeforeEach
+    void readNothingByDefault() {
+        when(this.fieldSheetReader.read(any())).thenReturn(new ReadingOutcome(FieldSheetReading.nothingRead()));
+    }
 
     @Test
     void theApiDocsAreServedWithoutAToken() throws Exception {

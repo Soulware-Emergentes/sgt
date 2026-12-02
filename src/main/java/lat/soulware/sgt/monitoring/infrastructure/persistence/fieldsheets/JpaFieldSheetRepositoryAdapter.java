@@ -14,10 +14,12 @@ import lat.soulware.sgt.monitoring.domain.model.aggregates.FieldSheet;
 import lat.soulware.sgt.monitoring.domain.model.exceptions.FieldSheetNotFoundException;
 import lat.soulware.sgt.monitoring.domain.model.valueobjects.EvaluationDate;
 import lat.soulware.sgt.monitoring.domain.model.valueobjects.FieldSheetCode;
+import lat.soulware.sgt.monitoring.domain.model.valueobjects.FieldSheetReading;
 import lat.soulware.sgt.monitoring.domain.model.valueobjects.FieldSheetScan;
 import lat.soulware.sgt.monitoring.domain.model.valueobjects.FieldSheetStatus;
 import lat.soulware.sgt.monitoring.domain.model.valueobjects.MeasurementUnit;
 import lat.soulware.sgt.monitoring.domain.model.valueobjects.Quantity;
+import lat.soulware.sgt.monitoring.domain.model.valueobjects.ReadingProgress;
 import lat.soulware.sgt.monitoring.domain.model.valueobjects.ReviewDate;
 import lat.soulware.sgt.monitoring.domain.model.valueobjects.ScanKey;
 import lat.soulware.sgt.monitoring.domain.model.valueobjects.SecurementDate;
@@ -29,6 +31,7 @@ import lat.soulware.sgt.monitoring.domain.model.valueobjects.TaskCode;
 import lat.soulware.sgt.monitoring.domain.repositories.FieldSheetRepository;
 import lat.soulware.sgt.monitoring.infrastructure.persistence.fieldsheets.jpa.FieldSheetEntity;
 import lat.soulware.sgt.monitoring.infrastructure.persistence.fieldsheets.jpa.FieldSheetJpaRepository;
+import lat.soulware.sgt.monitoring.infrastructure.persistence.fieldsheets.jpa.ReadingColumns;
 import lat.soulware.sgt.monitoring.infrastructure.persistence.fieldsheets.jpa.SupplyRow;
 import lat.soulware.sgt.monitoring.publishedlanguage.FieldSheetId;
 import lat.soulware.sgt.people.publishedlanguage.BeneficiaryLegalDocument;
@@ -43,6 +46,12 @@ import lat.soulware.sgt.shared.infrastructure.persistence.adapter.JpaRepositoryT
 public class JpaFieldSheetRepositoryAdapter
     extends JpaRepositoryToDomainRepositoryAdapter<FieldSheet, FieldSheetId, FieldSheetEntity, UUID>
     implements FieldSheetRepository {
+
+    /** How {@code reading_status} names each stage of a reading. */
+    private static final String NOT_REQUESTED = "NOT_REQUESTED";
+    private static final String STARTED = "STARTED";
+    private static final String DONE = "DONE";
+    private static final String FAILED = "FAILED";
 
     private final FieldSheetJpaRepository delegate;
     private final ApplicationEventPublisher publisher;
@@ -88,13 +97,7 @@ public class JpaFieldSheetRepositoryAdapter
         String beneficiaryDocumentNumber = namesABeneficiary
             ? beneficiary.number()
             : null;
-        List<SupplyRow> supplies = aggregate.getUsedSupplies().stream()
-            .map(supply -> new SupplyRow(
-                supply.name().value(),
-                supply.quantity().value(),
-                supply.quantity().unit().name()
-            ))
-            .toList();
+        List<SupplyRow> supplies = toRows(aggregate.getUsedSupplies());
 
         return new FieldSheetEntity(
             aggregate.getId().value(),
@@ -104,6 +107,7 @@ public class JpaFieldSheetRepositoryAdapter
             beneficiaryDocumentNumber,
             evaluationDate,
             securementDate,
+            toColumns(aggregate.getReadingProgress()),
             aggregate.getScan().key().value(),
             aggregate.getScan().sizeInBytes(),
             aggregate.getSubmittedBy().value(),
@@ -140,12 +144,7 @@ public class JpaFieldSheetRepositoryAdapter
                 entity.getBeneficiaryDocumentNumber()
             )
             : null;
-        List<Supply> supplies = entity.getSupplies().stream()
-            .map(row -> new Supply(
-                new SupplyName(row.getName()),
-                new Quantity(row.getAmount(), MeasurementUnit.valueOf(row.getUnit()))
-            ))
-            .toList();
+        List<Supply> supplies = toSupplies(entity.getSupplies());
 
         return FieldSheet.reconstitute(
             new FieldSheetId(entity.getId()),
@@ -156,12 +155,90 @@ public class JpaFieldSheetRepositoryAdapter
             supplies,
             evaluationDate,
             securementDate,
+            toProgress(entity.getReading()),
             new FieldSheetScan(new ScanKey(entity.getScanKey()), entity.getScanSize()),
             new FieldAgentId(entity.getSubmittedBy()),
             new SubmissionDate(entity.getSubmissionDate()),
             reviewedBy,
             reviewDate
         );
+    }
+
+    private static ReadingColumns toColumns(ReadingProgress progress) {
+        return switch (progress) {
+            case ReadingProgress.NotRequested notRequested -> nothingRead(NOT_REQUESTED, null);
+            case ReadingProgress.Started(int attempts) -> nothingRead(STARTED, attempts);
+            case ReadingProgress.Failed failed -> nothingRead(FAILED, null);
+            case ReadingProgress.Done(FieldSheetReading reading) -> doneReading(reading);
+        };
+    }
+
+    private static ReadingColumns nothingRead(String status, Integer attempts) {
+        return new ReadingColumns(status, attempts, null, null, null, null, List.of());
+    }
+
+    private static ReadingColumns doneReading(FieldSheetReading reading) {
+        BeneficiaryLegalDocument beneficiary = reading.beneficiaryLegalDocument();
+        boolean namesABeneficiary = beneficiary != null;
+        boolean statesEvaluation = reading.evaluationDate() != null;
+        boolean statesSecurement = reading.securementDate() != null;
+
+        return new ReadingColumns(
+            DONE,
+            null,
+            namesABeneficiary ? beneficiary.type().name() : null,
+            namesABeneficiary ? beneficiary.number() : null,
+            statesEvaluation ? reading.evaluationDate().value() : null,
+            statesSecurement ? reading.securementDate().value() : null,
+            toRows(reading.usedSupplies())
+        );
+    }
+
+    private static ReadingProgress toProgress(ReadingColumns columns) {
+        return switch (columns.status()) {
+            case STARTED -> new ReadingProgress.Started(columns.attempts());
+            case DONE -> new ReadingProgress.Done(toReading(columns));
+            case FAILED -> new ReadingProgress.Failed();
+            case NOT_REQUESTED -> new ReadingProgress.NotRequested();
+            default -> throw new IllegalStateException("Unknown reading status %s".formatted(columns.status()));
+        };
+    }
+
+    private static FieldSheetReading toReading(ReadingColumns columns) {
+        boolean namesABeneficiary = columns.beneficiaryDocumentType() != null;
+        boolean statesEvaluation = columns.evaluationDate() != null;
+        boolean statesSecurement = columns.securementDate() != null;
+
+        return new FieldSheetReading(
+            namesABeneficiary
+                ? new BeneficiaryLegalDocument(
+                    LegalDocumentType.valueOf(columns.beneficiaryDocumentType()),
+                    columns.beneficiaryDocumentNumber()
+                )
+                : null,
+            toSupplies(columns.supplies()),
+            statesEvaluation ? new EvaluationDate(columns.evaluationDate()) : null,
+            statesSecurement ? new SecurementDate(columns.securementDate()) : null
+        );
+    }
+
+    private static List<SupplyRow> toRows(List<Supply> supplies) {
+        return supplies.stream()
+            .map(supply -> new SupplyRow(
+                supply.name().value(),
+                supply.quantity().value(),
+                supply.quantity().unit().name()
+            ))
+            .toList();
+    }
+
+    private static List<Supply> toSupplies(List<SupplyRow> rows) {
+        return rows.stream()
+            .map(row -> new Supply(
+                new SupplyName(row.getName()),
+                new Quantity(row.getAmount(), MeasurementUnit.valueOf(row.getUnit()))
+            ))
+            .toList();
     }
 
     @Override
