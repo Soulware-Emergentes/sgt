@@ -22,6 +22,7 @@ import lat.soulware.sgt.monitoring.interfaces.rest.fieldsheets.requests.RelinkFi
 import lat.soulware.sgt.monitoring.interfaces.rest.fieldsheets.requests.SubmitFieldSheetRequest;
 import lat.soulware.sgt.monitoring.interfaces.rest.fieldsheets.responses.FieldSheetResponse;
 import lat.soulware.sgt.monitoring.interfaces.rest.fieldsheets.responses.FieldSheetsPageResponse;
+import lat.soulware.sgt.monitoring.interfaces.rest.fieldsheets.responses.ScanIntegrityResponse;
 import lat.soulware.sgt.monitoring.interfaces.rest.fieldsheets.responses.ScanLinkResponse;
 import lat.soulware.sgt.monitoring.publishedlanguage.FieldSheetId;
 import lat.soulware.sgt.shared.interfaces.rest.security.Caller;
@@ -116,6 +117,18 @@ public class FieldSheetController {
     public ScanLinkResponse scan(@PathVariable UUID fieldSheetId) {
         return FieldSheetWireMapper.toScanLinkResponse(
             this.fieldSheetQueryService.scan(FieldSheetWireMapper.toScanOfFieldSheet(fieldSheetId))
+        );
+    }
+
+    /**
+     * Fingerprints the scan as the store holds it now, against the fingerprint taken as it was
+     * submitted and, once anchored, the root the blockchain recorded for it.
+     */
+    @Operation(summary = "Checks whether a field sheet's scan is still the one submitted, and whether the blockchain vouches for it")
+    @GetMapping("/field-sheets/{fieldSheetId}/integrity")
+    public ScanIntegrityResponse integrity(@PathVariable UUID fieldSheetId) {
+        return FieldSheetWireMapper.toScanIntegrityResponse(
+            this.fieldSheetQueryService.integrity(FieldSheetWireMapper.toScanIntegrityOfFieldSheet(fieldSheetId))
         );
     }
 

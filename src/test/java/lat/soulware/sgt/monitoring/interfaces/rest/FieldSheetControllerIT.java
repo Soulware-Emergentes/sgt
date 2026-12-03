@@ -164,6 +164,7 @@ class FieldSheetControllerIT extends PostgresIntegrationTest {
         when(this.taskLedger.registerDelivery(any(), any(), any())).thenReturn(DeliveryOutcome.ACCEPTED);
         String created = this.submit(asFieldAgent())
             .andExpect(status().isCreated())
+            .andExpect(jsonPath("$.scanFingerprint").value("a".repeat(64)))
             .andReturn()
             .getResponse()
             .getContentAsString();
@@ -181,6 +182,12 @@ class FieldSheetControllerIT extends PostgresIntegrationTest {
             )
             .andExpect(status().isUnprocessableContent())
             .andExpect(jsonPath("$.code").value("error.monitoring.altered-scan"));
+        this.mockMvc.perform(get("/api/v1/field-sheets/{id}/integrity", id).header("Authorization", asReviewer()))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.recordedFingerprint").value("a".repeat(64)))
+            .andExpect(jsonPath("$.currentFingerprint").value("b".repeat(64)))
+            .andExpect(jsonPath("$.scanIntact").value(false))
+            .andExpect(jsonPath("$.anchoring").doesNotExist());
     }
 
     @Test

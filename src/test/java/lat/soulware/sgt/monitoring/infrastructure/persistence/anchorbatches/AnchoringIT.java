@@ -5,6 +5,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import java.time.Instant;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
@@ -24,6 +25,11 @@ import lat.soulware.sgt.monitoring.application.commands.anchorbatches.intent.Tra
 import lat.soulware.sgt.monitoring.application.queries.anchorbatches.AnchorBatchQueryService;
 import lat.soulware.sgt.monitoring.application.queries.anchorbatches.criteria.UnanchoredFingerprints;
 import lat.soulware.sgt.monitoring.application.queries.anchorbatches.results.UnanchoredFingerprintResult;
+import lat.soulware.sgt.monitoring.application.queries.fieldsheets.FieldSheetQueryService;
+import lat.soulware.sgt.monitoring.application.queries.fieldsheets.criteria.FieldSheetById;
+import lat.soulware.sgt.monitoring.application.queries.fieldsheets.criteria.ScanIntegrityOfFieldSheet;
+import lat.soulware.sgt.monitoring.application.queries.fieldsheets.results.FieldSheetResult;
+import lat.soulware.sgt.monitoring.application.queries.fieldsheets.results.ScanIntegrityResult;
 import lat.soulware.sgt.monitoring.domain.model.aggregates.FieldSheet;
 import lat.soulware.sgt.monitoring.domain.model.valueobjects.AnchorTransaction;
 import lat.soulware.sgt.monitoring.domain.model.valueobjects.AnchoredFingerprint;
@@ -31,6 +37,7 @@ import lat.soulware.sgt.monitoring.domain.model.valueobjects.AnchoringProgress;
 import lat.soulware.sgt.monitoring.domain.model.valueobjects.FieldSheetCode;
 import lat.soulware.sgt.monitoring.domain.model.valueobjects.FieldSheetScan;
 import lat.soulware.sgt.monitoring.domain.model.valueobjects.FieldSheetStatus;
+import lat.soulware.sgt.monitoring.domain.model.valueobjects.FingerprintRoot;
 import lat.soulware.sgt.monitoring.domain.model.valueobjects.ReadingProgress;
 import lat.soulware.sgt.monitoring.domain.model.valueobjects.ScanFingerprint;
 import lat.soulware.sgt.monitoring.domain.model.valueobjects.ScanKey;
@@ -41,13 +48,14 @@ import lat.soulware.sgt.monitoring.domain.model.valueobjects.TransactionHash;
 import lat.soulware.sgt.monitoring.domain.repositories.FieldSheetRepository;
 import lat.soulware.sgt.monitoring.domain.services.Blockchain;
 import lat.soulware.sgt.monitoring.domain.services.FingerprintTree;
+import lat.soulware.sgt.monitoring.domain.services.ScanStore;
 import lat.soulware.sgt.monitoring.publishedlanguage.FieldSheetId;
 import lat.soulware.sgt.people.publishedlanguage.FieldAgentId;
 import lat.soulware.sgt.support.PostgresIntegrationTest;
 
 /**
  * Anchors field sheets' fingerprints through the services, against a stub of the chain, and checks
- * which field sheets are left unanchored.
+ * what the reads say about them afterwards.
  *
  * <p>The field sheets are submitted in 2001, before any other integration test's, so they come first
  * among the unanchored, and the test's transaction keeps them from every other test.
@@ -59,15 +67,22 @@ class AnchoringIT extends PostgresIntegrationTest {
     private static final ScanFingerprint FIRST = new ScanFingerprint("01".repeat(32));
     private static final ScanFingerprint SECOND = new ScanFingerprint("02".repeat(32));
     private static final AnchorTransaction TRANSACTION = new AnchorTransaction(new TransactionHash("0x" + "ab".repeat(32)), 31337);
+    private static final AnchoringProgress.Confirmed MINED = new AnchoringProgress.Confirmed(7, Instant.parse("2026-12-01T10:00:00Z"));
 
     @MockitoBean
     private Blockchain blockchain;
+
+    @MockitoBean
+    private ScanStore scanStore;
 
     @Autowired
     private AnchorBatchCommandService anchorBatchCommandService;
 
     @Autowired
     private AnchorBatchQueryService anchorBatchQueryService;
+
+    @Autowired
+    private FieldSheetQueryService fieldSheetQueryService;
 
     @Autowired
     private FieldSheetRepository fieldSheetRepository;
@@ -115,6 +130,82 @@ class AnchoringIT extends PostgresIntegrationTest {
         this.track();
 
         assertThat(this.unanchoredFirstTwo()).contains(new AnchoredFingerprint(this.first, FIRST));
+    }
+
+    @Test
+    void aMinedBatchShowsAsConfirmedOnItsFieldSheets() {
+        this.anchor(List.of(new AnchoredFingerprint(this.first, FIRST)));
+        when(this.blockchain.progressOf(TRANSACTION)).thenReturn(Optional.of(MINED));
+
+        this.track();
+
+        FieldSheetResult fieldSheet = this.fieldSheetQueryService.byId(new FieldSheetById(this.first.value()));
+        assertThat(fieldSheet.scanFingerprint()).isEqualTo(FIRST.value());
+        assertThat(fieldSheet.anchoring().status()).isEqualTo("CONFIRMED");
+        assertThat(fieldSheet.anchoring().transactionHash()).isEqualTo(TRANSACTION.hash().value());
+        assertThat(fieldSheet.anchoring().blockNumber()).isEqualTo(MINED.blockNumber());
+        assertThat(fieldSheet.anchoring().minedAt()).isEqualTo(MINED.minedAt());
+    }
+
+    @Test
+    void anUnchangedScanTheChainVouchesForIsIntact() {
+        this.anchorAndMine();
+        when(this.scanStore.fingerprint(any())).thenReturn(FIRST);
+        when(this.blockchain.rootRecordedBy(TRANSACTION)).thenReturn(Optional.of(this.rootOfBoth()));
+
+        ScanIntegrityResult integrity = this.integrityOf(this.first);
+
+        assertThat(integrity.scanIntact()).isTrue();
+        assertThat(integrity.anchorVerified()).isTrue();
+    }
+
+    @Test
+    void aChangedScanIsNotIntact() {
+        this.anchorAndMine();
+        when(this.scanStore.fingerprint(any())).thenReturn(new ScanFingerprint("ff".repeat(32)));
+        when(this.blockchain.rootRecordedBy(TRANSACTION)).thenReturn(Optional.of(this.rootOfBoth()));
+
+        ScanIntegrityResult integrity = this.integrityOf(this.first);
+
+        assertThat(integrity.scanIntact()).isFalse();
+        assertThat(integrity.anchorVerified()).isTrue();
+    }
+
+    @Test
+    void aRootTheChainDoesNotRecordVouchesForNothing() {
+        this.anchorAndMine();
+        when(this.scanStore.fingerprint(any())).thenReturn(FIRST);
+        when(this.blockchain.rootRecordedBy(TRANSACTION)).thenReturn(Optional.of(new FingerprintRoot("ee".repeat(32))));
+
+        ScanIntegrityResult integrity = this.integrityOf(this.first);
+
+        assertThat(integrity.scanIntact()).isTrue();
+        assertThat(integrity.anchorVerified()).isFalse();
+    }
+
+    @Test
+    void anUnanchoredFieldSheetHasNothingOnTheChainToCheck() {
+        when(this.scanStore.fingerprint(any())).thenReturn(FIRST);
+
+        ScanIntegrityResult integrity = this.integrityOf(this.first);
+
+        assertThat(integrity.scanIntact()).isTrue();
+        assertThat(integrity.anchoring()).isNull();
+        assertThat(integrity.anchorVerified()).isNull();
+    }
+
+    private void anchorAndMine() {
+        this.anchor(List.of(new AnchoredFingerprint(this.first, FIRST), new AnchoredFingerprint(this.second, SECOND)));
+        when(this.blockchain.progressOf(TRANSACTION)).thenReturn(Optional.of(MINED));
+        this.track();
+    }
+
+    private FingerprintRoot rootOfBoth() {
+        return this.fingerprintTree.rootOf(List.of(FIRST, SECOND));
+    }
+
+    private ScanIntegrityResult integrityOf(FieldSheetId fieldSheet) {
+        return this.fieldSheetQueryService.integrity(new ScanIntegrityOfFieldSheet(fieldSheet.value()));
     }
 
     private void anchor(List<AnchoredFingerprint> fingerprints) {

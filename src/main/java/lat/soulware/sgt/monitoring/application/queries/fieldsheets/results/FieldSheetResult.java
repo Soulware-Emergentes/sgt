@@ -22,6 +22,10 @@ import lat.soulware.sgt.shared.application.queries.results.QueryResult;
  *                                  or FAILED
  * @param readingAttempts           the tries made so far while the reading is STARTED, null otherwise
  * @param reading                   what its scan was read to say, present only once the reading is DONE
+ * @param scanFingerprint           its scan's fingerprint taken as it was submitted, null when submitted
+ *                                  before scans were fingerprinted
+ * @param anchoring                 the anchoring of that fingerprint on the blockchain, null until a
+ *                                  batch anchors it
  * @param submittedBy               the field agent who submitted it
  * @param submissionDate            when it was submitted
  * @param reviewedBy                who reviewed it, null until reviewed
@@ -40,6 +44,8 @@ public record FieldSheetResult(
     String readingStatus,
     Integer readingAttempts,
     ReadingResult reading,
+    String scanFingerprint,
+    AnchoringResult anchoring,
     UUID submittedBy,
     LocalDateTime submissionDate,
     UUID reviewedBy,
