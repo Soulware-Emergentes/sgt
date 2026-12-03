@@ -126,6 +126,32 @@ class FieldSheetControllerIT extends PostgresIntegrationTest {
     }
 
     @Test
+    void aFieldAgentReadsOnlyTheFieldSheetsTheySubmitted() throws Exception {
+        ScanKey key = new ScanKey(SCAN_KEY);
+        when(this.scanStore.inspect(key)).thenReturn(new FieldSheetScan(key, 1024));
+        when(this.scanStore.fingerprint(key)).thenReturn(new ScanFingerprint("a".repeat(64)));
+        String created = this.submit(asFieldAgent())
+            .andExpect(status().isCreated())
+            .andReturn()
+            .getResponse()
+            .getContentAsString();
+        String id = created.replaceAll(".*\"id\":\"([^\"]+)\".*", "$1");
+        String anotherAgent = "Bearer " + TestTokens.person(UUID.randomUUID(), "field-agent");
+
+        this.mockMvc.perform(get("/api/v1/field-sheets/{id}", id).header("Authorization", asFieldAgent()))
+            .andExpect(status().isOk());
+        this.mockMvc.perform(get("/api/v1/field-sheets/{id}", id).header("Authorization", anotherAgent))
+            .andExpect(status().isNotFound());
+        this.mockMvc.perform(get("/api/v1/field-sheets/{id}/scan", id).header("Authorization", anotherAgent))
+            .andExpect(status().isNotFound());
+        this.mockMvc.perform(get("/api/v1/field-sheets/{id}/integrity", id).header("Authorization", anotherAgent))
+            .andExpect(status().isNotFound());
+        this.mockMvc.perform(get("/api/v1/field-sheets").param("code", "FI-").header("Authorization", anotherAgent))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.totalElements").value(0));
+    }
+
+    @Test
     void aDeliveredFieldSheetShowsWhatItsScanWasReadToSay() throws Exception {
         ScanKey key = new ScanKey(SCAN_KEY);
         when(this.scanStore.inspect(key)).thenReturn(new FieldSheetScan(key, 1024));

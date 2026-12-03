@@ -15,9 +15,11 @@ import org.springframework.transaction.annotation.Transactional;
 
 import jakarta.persistence.EntityManager;
 import lat.soulware.sgt.monitoring.application.queries.fieldsheets.FieldSheetQueryService;
+import lat.soulware.sgt.monitoring.application.queries.fieldsheets.criteria.FieldSheetById;
 import lat.soulware.sgt.monitoring.application.queries.fieldsheets.criteria.FieldSheetsPage;
 import lat.soulware.sgt.monitoring.application.queries.fieldsheets.results.FieldSheetsPageResult;
 import lat.soulware.sgt.monitoring.domain.model.aggregates.FieldSheet;
+import lat.soulware.sgt.monitoring.domain.model.exceptions.FieldSheetNotFoundException;
 import lat.soulware.sgt.monitoring.domain.model.exceptions.InvalidSubmissionDayException;
 import lat.soulware.sgt.monitoring.domain.model.exceptions.InvertedSubmissionRangeException;
 import lat.soulware.sgt.monitoring.domain.model.exceptions.UnknownFieldSheetStatusException;
@@ -38,7 +40,8 @@ import lat.soulware.sgt.shared.domain.model.exceptions.UnsortableColumnException
 import lat.soulware.sgt.support.PostgresIntegrationTest;
 
 /**
- * Reads pages of field sheets through the query service: filtered, sorted and bounded.
+ * Reads pages of field sheets through the query service: filtered, sorted and bounded, and narrowed to
+ * the field agent who submitted them when one asks.
  *
  * <p>Four field sheets are stored per test, submitted in 2030 and 2031, and every query is held to
  * that range so the field sheets other integration tests commit today never show up here.
@@ -49,6 +52,9 @@ class FieldSheetsPageIT extends PostgresIntegrationTest {
 
     private static final String FROM = "2030-01-01";
     private static final String TO = "2031-12-31";
+    /** The field agent who submitted the first two field sheets; another one submitted the rest. */
+    private static final UUID AGENT = UUID.randomUUID();
+    private static final UUID ANOTHER_AGENT = UUID.randomUUID();
 
     @Autowired
     private FieldSheetQueryService fieldSheetQueryService;
@@ -61,10 +67,10 @@ class FieldSheetsPageIT extends PostgresIntegrationTest {
 
     @BeforeEach
     void storeFourFieldSheets() {
-        this.store(2, 2030, "2025-2030-01-03-0001", FieldSheetStatus.SUBMITTED, LocalDateTime.of(2030, 6, 1, 9, 0));
-        this.store(1, 2031, "2025-2030-01-03-0002", FieldSheetStatus.DELIVERED, LocalDateTime.of(2031, 1, 5, 9, 0));
-        this.store(10, 2031, "2025-2030-02-01-0003", FieldSheetStatus.DELIVERED, LocalDateTime.of(2031, 3, 1, 9, 0));
-        this.store(9, 2031, "2025-2030-02-01-0004", FieldSheetStatus.VOIDED, LocalDateTime.of(2031, 2, 1, 9, 0));
+        this.store(2, 2030, "2025-2030-01-03-0001", FieldSheetStatus.SUBMITTED, LocalDateTime.of(2030, 6, 1, 9, 0), AGENT);
+        this.store(1, 2031, "2025-2030-01-03-0002", FieldSheetStatus.DELIVERED, LocalDateTime.of(2031, 1, 5, 9, 0), AGENT);
+        this.store(10, 2031, "2025-2030-02-01-0003", FieldSheetStatus.DELIVERED, LocalDateTime.of(2031, 3, 1, 9, 0), ANOTHER_AGENT);
+        this.store(9, 2031, "2025-2030-02-01-0004", FieldSheetStatus.VOIDED, LocalDateTime.of(2031, 2, 1, 9, 0), ANOTHER_AGENT);
     }
 
     @Test
@@ -92,7 +98,7 @@ class FieldSheetsPageIT extends PostgresIntegrationTest {
     @Test
     void aSubmissionRangeIncludesBothOfItsDays() {
         FieldSheetsPageResult page = this.fieldSheetQueryService.page(new FieldSheetsPage(
-            null, null, null, "2031-01-05", "2031-02-01", "code", "asc", 0, 10
+            null, null, null, "2031-01-05", "2031-02-01", "code", "asc", 0, 10, null
         ));
 
         assertThat(this.codes(page)).containsExactly("FI-0001-2031", "FI-0009-2031");
@@ -110,6 +116,30 @@ class FieldSheetsPageIT extends PostgresIntegrationTest {
     }
 
     @Test
+    void aFieldAgentPagesThroughOnlyTheFieldSheetsTheySubmitted() {
+        FieldSheetsPageResult page = this.fieldSheetQueryService.page(new FieldSheetsPage(
+            null, null, null, FROM, TO, "code", "asc", 0, 10, AGENT
+        ));
+
+        assertThat(this.codes(page)).containsExactly("FI-0002-2030", "FI-0001-2031");
+        assertThat(page.totalElements()).isEqualTo(2);
+    }
+
+    @Test
+    void aFieldAgentDoesNotFindAFieldSheetAnotherAgentSubmitted() {
+        FieldSheetId theirs = this.store(
+            3, 2031, "2025-2030-02-01-0005", FieldSheetStatus.DELIVERED, LocalDateTime.of(2031, 4, 1, 9, 0), ANOTHER_AGENT
+        );
+
+        assertThatExceptionOfType(FieldSheetNotFoundException.class)
+            .isThrownBy(() -> this.fieldSheetQueryService.byId(new FieldSheetById(theirs.value(), AGENT)));
+        assertThat(this.fieldSheetQueryService.byId(new FieldSheetById(theirs.value(), ANOTHER_AGENT)).code())
+            .isEqualTo("FI-0003-2031");
+        assertThat(this.fieldSheetQueryService.byId(new FieldSheetById(theirs.value(), null)).code())
+            .isEqualTo("FI-0003-2031");
+    }
+
+    @Test
     void whatNoPageCanBeIsRefused() {
         assertThatExceptionOfType(UnknownFieldSheetStatusException.class)
             .isThrownBy(() -> this.page("PENDING", null, null, "code", "asc", 0, 10));
@@ -123,11 +153,11 @@ class FieldSheetsPageIT extends PostgresIntegrationTest {
             .isThrownBy(() -> this.page(null, null, null, "code", "asc", 0, 101));
         assertThatExceptionOfType(InvalidSubmissionDayException.class)
             .isThrownBy(() -> this.fieldSheetQueryService.page(new FieldSheetsPage(
-                null, null, null, "2031-13-01", null, "code", "asc", 0, 10
+                null, null, null, "2031-13-01", null, "code", "asc", 0, 10, null
             )));
         assertThatExceptionOfType(InvertedSubmissionRangeException.class)
             .isThrownBy(() -> this.fieldSheetQueryService.page(new FieldSheetsPage(
-                null, null, null, "2031-02-01", "2031-01-01", "code", "asc", 0, 10
+                null, null, null, "2031-02-01", "2031-01-01", "code", "asc", 0, 10, null
             )));
     }
 
@@ -141,7 +171,7 @@ class FieldSheetsPageIT extends PostgresIntegrationTest {
         int size
     ) {
         return this.fieldSheetQueryService.page(new FieldSheetsPage(
-            status, code, taskCode, FROM, TO, sort, direction, page, size
+            status, code, taskCode, FROM, TO, sort, direction, page, size, null
         ));
     }
 
@@ -152,9 +182,17 @@ class FieldSheetsPageIT extends PostgresIntegrationTest {
     }
 
     /** Saves and flushes, so the projection's SQL sees the field sheet within the test's transaction. */
-    private void store(int number, int year, String taskCode, FieldSheetStatus status, LocalDateTime submitted) {
+    private FieldSheetId store(
+        int number,
+        int year,
+        String taskCode,
+        FieldSheetStatus status,
+        LocalDateTime submitted,
+        UUID agent
+    ) {
+        FieldSheetId id = new FieldSheetId(UUID.randomUUID());
         FieldSheet fieldSheet = FieldSheet.reconstitute(
-            new FieldSheetId(UUID.randomUUID()),
+            id,
             new FieldSheetCode(number, new SubmissionYear(year)),
             new TaskCode(taskCode),
             status,
@@ -165,12 +203,13 @@ class FieldSheetsPageIT extends PostgresIntegrationTest {
             new ReadingProgress.NotRequested(),
             new FieldSheetScan(new ScanKey("field-sheets/%d-%d.pdf".formatted(year, number)), 1024),
             null,
-            new FieldAgentId(UUID.randomUUID()),
+            new FieldAgentId(agent),
             new SubmissionDate(submitted),
             null,
             null
         );
         this.fieldSheetRepository.save(fieldSheet);
         this.entityManager.flush();
+        return id;
     }
 }
