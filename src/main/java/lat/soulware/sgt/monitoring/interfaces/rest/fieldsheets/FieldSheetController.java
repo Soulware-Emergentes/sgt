@@ -22,6 +22,7 @@ import lat.soulware.sgt.monitoring.interfaces.rest.fieldsheets.requests.RelinkFi
 import lat.soulware.sgt.monitoring.interfaces.rest.fieldsheets.requests.SubmitFieldSheetRequest;
 import lat.soulware.sgt.monitoring.interfaces.rest.fieldsheets.responses.FieldSheetResponse;
 import lat.soulware.sgt.monitoring.interfaces.rest.fieldsheets.responses.FieldSheetsPageResponse;
+import lat.soulware.sgt.monitoring.interfaces.rest.fieldsheets.responses.ScanIntegrityResponse;
 import lat.soulware.sgt.monitoring.interfaces.rest.fieldsheets.responses.ScanLinkResponse;
 import lat.soulware.sgt.monitoring.publishedlanguage.FieldSheetId;
 import lat.soulware.sgt.shared.interfaces.rest.security.Caller;
@@ -33,6 +34,8 @@ import lat.soulware.sgt.shared.interfaces.rest.security.Caller;
  *
  * <p>Submitting, approving and rejecting take the {@link Caller} the request's token names. Who submits
  * or reviews is that caller, never a field of the body, refused when not acting in the role recorded.
+ * Reading takes it too: a general management assistant reads every field sheet, a field agent only
+ * those they submitted, and another agent's answers as not found.
  *
  * <p>Submitting answers with the field sheet it created, and approving, rejecting and relinking with
  * the field sheet as it stands afterward.
@@ -68,7 +71,7 @@ public class FieldSheetController {
             FieldSheetWireMapper.toSubmitFieldSheet(request, caller)
         );
 
-        return this.fieldSheet(submitted.value());
+        return this.fieldSheet(submitted.value(), caller);
     }
 
     /**
@@ -86,10 +89,12 @@ public class FieldSheetController {
         @RequestParam(defaultValue = "submittedAt") String sort,
         @RequestParam(defaultValue = "desc") String direction,
         @RequestParam(defaultValue = "0") int page,
-        @RequestParam(defaultValue = "10") int size
+        @RequestParam(defaultValue = "10") int size,
+        Caller caller
     ) {
         return FieldSheetWireMapper.toFieldSheetsPageResponse(this.fieldSheetQueryService.page(
             FieldSheetWireMapper.toFieldSheetsPage(
+                caller,
                 status,
                 code,
                 taskCode,
@@ -105,17 +110,29 @@ public class FieldSheetController {
 
     @Operation(summary = "Returns a field sheet by its id")
     @GetMapping("/field-sheets/{fieldSheetId}")
-    public FieldSheetResponse fieldSheet(@PathVariable UUID fieldSheetId) {
+    public FieldSheetResponse fieldSheet(@PathVariable UUID fieldSheetId, Caller caller) {
         return FieldSheetWireMapper.toFieldSheetResponse(
-            this.fieldSheetQueryService.byId(FieldSheetWireMapper.toFieldSheetById(fieldSheetId))
+            this.fieldSheetQueryService.byId(FieldSheetWireMapper.toFieldSheetById(fieldSheetId, caller))
         );
     }
 
     @Operation(summary = "Returns a signed link to download the scan of a field sheet")
     @GetMapping("/field-sheets/{fieldSheetId}/scan")
-    public ScanLinkResponse scan(@PathVariable UUID fieldSheetId) {
+    public ScanLinkResponse scan(@PathVariable UUID fieldSheetId, Caller caller) {
         return FieldSheetWireMapper.toScanLinkResponse(
-            this.fieldSheetQueryService.scan(FieldSheetWireMapper.toScanOfFieldSheet(fieldSheetId))
+            this.fieldSheetQueryService.scan(FieldSheetWireMapper.toScanOfFieldSheet(fieldSheetId, caller))
+        );
+    }
+
+    /**
+     * Fingerprints the scan as the store holds it now, against the fingerprint taken as it was
+     * submitted and, once anchored, the root the blockchain recorded for it.
+     */
+    @Operation(summary = "Checks whether a field sheet's scan is still the one submitted, and whether the blockchain vouches for it")
+    @GetMapping("/field-sheets/{fieldSheetId}/integrity")
+    public ScanIntegrityResponse integrity(@PathVariable UUID fieldSheetId, Caller caller) {
+        return FieldSheetWireMapper.toScanIntegrityResponse(
+            this.fieldSheetQueryService.integrity(FieldSheetWireMapper.toScanIntegrityOfFieldSheet(fieldSheetId, caller))
         );
     }
 
@@ -128,7 +145,7 @@ public class FieldSheetController {
     ) {
         this.fieldSheetCommandService.approve(FieldSheetWireMapper.toApproveFieldSheet(fieldSheetId, request, caller));
 
-        return this.fieldSheet(fieldSheetId);
+        return this.fieldSheet(fieldSheetId, caller);
     }
 
     @Operation(summary = "Rejects a delivered field sheet and returns it")
@@ -136,17 +153,26 @@ public class FieldSheetController {
     public FieldSheetResponse reject(@PathVariable UUID fieldSheetId, Caller caller) {
         this.fieldSheetCommandService.reject(FieldSheetWireMapper.toRejectFieldSheet(fieldSheetId, caller));
 
-        return this.fieldSheet(fieldSheetId);
+        return this.fieldSheet(fieldSheetId, caller);
+    }
+
+    @Operation(summary = "Starts a field sheet's reading by hand, when it failed or was never requested, and returns the field sheet")
+    @PostMapping("/field-sheets/{fieldSheetId}/reading")
+    public FieldSheetResponse requestReading(@PathVariable UUID fieldSheetId, Caller caller) {
+        this.fieldSheetCommandService.requestReading(FieldSheetWireMapper.toRequestFieldSheetReading(fieldSheetId, caller));
+
+        return this.fieldSheet(fieldSheetId, caller);
     }
 
     @Operation(summary = "Relinks a field sheet to another task and returns it")
     @PostMapping("/field-sheets/{fieldSheetId}/relink")
     public FieldSheetResponse relink(
         @PathVariable UUID fieldSheetId,
-        @RequestBody RelinkFieldSheetRequest request
+        @RequestBody RelinkFieldSheetRequest request,
+        Caller caller
     ) {
         this.fieldSheetCommandService.relink(FieldSheetWireMapper.toRelinkFieldSheet(fieldSheetId, request));
 
-        return this.fieldSheet(fieldSheetId);
+        return this.fieldSheet(fieldSheetId, caller);
     }
 }

@@ -44,6 +44,20 @@ services:
         value: unset
       - key: SCANS_SECRET_KEY
         value: unset
+      # The vision model reading field sheets, through the OpenAI chat completions API.
+      # A hosted open-weight model; a self-hosted Ollama or vLLM is the same API.
+      - key: VISION_MODEL_URL
+        value: https://openrouter.ai/api/v1
+      - key: VISION_MODEL
+        value: qwen/qwen2.5-vl-72b-instruct
+      - key: VISION_MODEL_API_KEY
+        sync: false
+      # The Ethereum chain field sheets' fingerprints are anchored on, by its node's
+      # JSON-RPC URL, and the key of the account sgt sends from, which pays the fees.
+      - key: BLOCKCHAIN_RPC_URL
+        sync: false
+      - key: BLOCKCHAIN_PRIVATE_KEY
+        sync: false
       - key: SGT_TOKEN_AUDIENCE
         value: sgt-api-dev
       - key: SGT_SERVICE_CLIENT_ID

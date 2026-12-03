@@ -4,8 +4,10 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 
+import lat.soulware.sgt.monitoring.domain.model.events.FieldSheetReadingStarted;
 import lat.soulware.sgt.monitoring.domain.model.events.FieldSheetRejected;
 import lat.soulware.sgt.monitoring.domain.model.events.FieldSheetSubmitted;
+import lat.soulware.sgt.monitoring.domain.model.exceptions.AlteredScanException;
 import lat.soulware.sgt.monitoring.domain.model.exceptions.FieldSheetAlreadyReviewedException;
 import lat.soulware.sgt.monitoring.domain.model.exceptions.FieldSheetNotDeliveredException;
 import lat.soulware.sgt.monitoring.domain.model.exceptions.FieldSheetNotSubmittedException;
@@ -13,19 +15,26 @@ import lat.soulware.sgt.monitoring.domain.model.exceptions.FieldSheetNumbersExha
 import lat.soulware.sgt.monitoring.domain.model.exceptions.MissingBeneficiaryException;
 import lat.soulware.sgt.monitoring.domain.model.exceptions.MissingEvaluationDateException;
 import lat.soulware.sgt.monitoring.domain.model.exceptions.MissingFieldSheetCodeException;
+import lat.soulware.sgt.monitoring.domain.model.exceptions.MissingReadingException;
 import lat.soulware.sgt.monitoring.domain.model.exceptions.MissingReviewDateException;
 import lat.soulware.sgt.monitoring.domain.model.exceptions.MissingReviewerException;
 import lat.soulware.sgt.monitoring.domain.model.exceptions.MissingScanException;
+import lat.soulware.sgt.monitoring.domain.model.exceptions.MissingScanFingerprintException;
 import lat.soulware.sgt.monitoring.domain.model.exceptions.MissingSubmissionDateException;
 import lat.soulware.sgt.monitoring.domain.model.exceptions.MissingSubmitterException;
 import lat.soulware.sgt.monitoring.domain.model.exceptions.MissingTaskCodeException;
+import lat.soulware.sgt.monitoring.domain.model.exceptions.ReadingNotRequestableException;
 import lat.soulware.sgt.monitoring.domain.model.exceptions.ReviewBeforeSubmissionException;
 import lat.soulware.sgt.monitoring.domain.model.exceptions.ReviewerIsSubmitterException;
 import lat.soulware.sgt.monitoring.domain.model.valueobjects.EvaluationDate;
 import lat.soulware.sgt.monitoring.domain.model.valueobjects.FieldSheetCode;
+import lat.soulware.sgt.monitoring.domain.model.valueobjects.FieldSheetReading;
 import lat.soulware.sgt.monitoring.domain.model.valueobjects.FieldSheetScan;
 import lat.soulware.sgt.monitoring.domain.model.valueobjects.FieldSheetStatus;
+import lat.soulware.sgt.monitoring.domain.model.valueobjects.ReadingOutcome;
+import lat.soulware.sgt.monitoring.domain.model.valueobjects.ReadingProgress;
 import lat.soulware.sgt.monitoring.domain.model.valueobjects.ReviewDate;
+import lat.soulware.sgt.monitoring.domain.model.valueobjects.ScanFingerprint;
 import lat.soulware.sgt.monitoring.domain.model.valueobjects.SecurementDate;
 import lat.soulware.sgt.monitoring.domain.model.valueobjects.SubmissionDate;
 import lat.soulware.sgt.monitoring.domain.model.valueobjects.SubmissionYear;
@@ -57,6 +66,10 @@ import lat.soulware.sgt.shared.domain.model.aggregates.PackagedAs;
  */
 @PackagedAs("fieldsheets")
 public class FieldSheet extends AggregateRoot<FieldSheetId> {
+
+    /** How many attempts at reading the scan fail before the reading is given up. */
+    public static final int MAX_READING_ATTEMPTS = 3;
+
     private final FieldSheetId id;
     private final FieldSheetCode code;
     private TaskCode taskCode;
@@ -67,7 +80,10 @@ public class FieldSheet extends AggregateRoot<FieldSheetId> {
     private EvaluationDate evaluationDate;
     private SecurementDate securementDate;
 
+    private ReadingProgress readingProgress;
+
     private final FieldSheetScan scan;
+    private final ScanFingerprint scanFingerprint;
     private final FieldAgentId submittedBy;
     private final SubmissionDate submissionDate;
 
@@ -83,12 +99,17 @@ public class FieldSheet extends AggregateRoot<FieldSheetId> {
         List<Supply> usedSupplies,
         EvaluationDate evaluationDate,
         SecurementDate securementDate,
+        ReadingProgress readingProgress,
         FieldSheetScan scan,
+        ScanFingerprint scanFingerprint,
         FieldAgentId submittedBy,
         SubmissionDate submissionDate,
         GeneralManagementAssistantId reviewedBy,
         ReviewDate reviewDate
     ) {
+        if (readingProgress == null) {
+            throw new MissingReadingException();
+        }
         if (code == null) {
             throw new MissingFieldSheetCodeException();
         }
@@ -115,7 +136,9 @@ public class FieldSheet extends AggregateRoot<FieldSheetId> {
         this.usedSupplies = List.copyOf(usedSupplies);
         this.evaluationDate = evaluationDate;
         this.securementDate = securementDate;
+        this.readingProgress = readingProgress;
         this.scan = scan;
+        this.scanFingerprint = scanFingerprint;
         this.submittedBy = submittedBy;
         this.submissionDate = submissionDate;
         this.reviewedBy = reviewedBy;
@@ -126,24 +149,29 @@ public class FieldSheet extends AggregateRoot<FieldSheetId> {
      * @param id             the field sheet's identity
      * @param taskCode       the poi task the field sheet is submitted for
      * @param scan           the scanned PDF, already uploaded
+     * @param scanFingerprint the scanned PDF's fingerprint, taken as it is submitted
      * @param submittedBy    the field agent submitting the field sheet
      * @param submissionDate when the field agent submitted the field sheet
      * @param lastOfYear     the field sheet numbered last in the submission's year, empty when this
      *                       is the year's first
      * @return the submitted field sheet, awaiting review, numbered right after the year's last and
-     *         having announced its submission so its delivery reaches poi
+     *         having announced its submission so its delivery reaches poi, and its scan being read
      * @throws FieldSheetNumbersExhaustedException if the year already numbered its 9999th
      */
     public static FieldSheet submit(
         FieldSheetId id,
         TaskCode taskCode,
         FieldSheetScan scan,
+        ScanFingerprint scanFingerprint,
         FieldAgentId submittedBy,
         SubmissionDate submissionDate,
         Optional<FieldSheet> lastOfYear
     ) {
         if (submissionDate == null) {
             throw new MissingSubmissionDateException();
+        }
+        if (scanFingerprint == null) {
+            throw new MissingScanFingerprintException();
         }
         FieldSheetCode code = lastOfYear.map(last -> last.getCode().next())
             .orElse(FieldSheetCode.first(SubmissionYear.of(submissionDate.value())));
@@ -157,13 +185,16 @@ public class FieldSheet extends AggregateRoot<FieldSheetId> {
             List.of(),
             null,
             null,
+            new ReadingProgress.Started(1),
             scan,
+            scanFingerprint,
             submittedBy,
             submissionDate,
             null,
             null
         );
         fieldSheet.registerEvent(new FieldSheetSubmitted(id, Instant.now()));
+        fieldSheet.registerEvent(new FieldSheetReadingStarted(id, scan.key(), Instant.now()));
         return fieldSheet;
     }
 
@@ -177,8 +208,11 @@ public class FieldSheet extends AggregateRoot<FieldSheetId> {
      * @param usedSupplies             the inputs the beneficiary used, empty until approved
      * @param evaluationDate           when the field agent conducted the evaluation, null until approved
      * @param securementDate           the field sheet's securement date, null until approved
+     * @param readingProgress          how far the automatic reading of its scan got
      * @param scan                     the scanned PDF
-     * @param submittedBy              the field agent who submitted the field sheet
+     * @param scanFingerprint          the scanned PDF's fingerprint, null when it was submitted before
+     *                                 scans were fingerprinted
+     * @param submittedBy             the field agent who submitted the field sheet
      * @param submissionDate           when the field sheet was submitted
      * @param reviewedBy               who reviewed the field sheet, null until it is reviewed
      * @param reviewDate               when the field sheet was reviewed, null until it is reviewed
@@ -193,7 +227,9 @@ public class FieldSheet extends AggregateRoot<FieldSheetId> {
         List<Supply> usedSupplies,
         EvaluationDate evaluationDate,
         SecurementDate securementDate,
+        ReadingProgress readingProgress,
         FieldSheetScan scan,
+        ScanFingerprint scanFingerprint,
         FieldAgentId submittedBy,
         SubmissionDate submissionDate,
         GeneralManagementAssistantId reviewedBy,
@@ -208,7 +244,9 @@ public class FieldSheet extends AggregateRoot<FieldSheetId> {
             usedSupplies,
             evaluationDate,
             securementDate,
+            readingProgress,
             scan,
+            scanFingerprint,
             submittedBy,
             submissionDate,
             reviewedBy,
@@ -225,6 +263,9 @@ public class FieldSheet extends AggregateRoot<FieldSheetId> {
      * @param usedSupplies             the inputs the beneficiary used
      * @param evaluationDate           when the field agent conducted the evaluation
      * @param securementDate           the field sheet's securement date, if it states one
+     * @param currentFingerprint       the fingerprint the scan has now, compared against the one taken
+     *                                 when it was submitted
+     * @throws AlteredScanException               if the scan changed since it was submitted
      * @throws MissingBeneficiaryException        if no beneficiary is given
      * @throws MissingEvaluationDateException     if no evaluation date is given
      * @throws FieldSheetAlreadyReviewedException if the field sheet was already approved or rejected
@@ -238,9 +279,18 @@ public class FieldSheet extends AggregateRoot<FieldSheetId> {
         BeneficiaryLegalDocument beneficiaryLegalDocument,
         List<Supply> usedSupplies,
         EvaluationDate evaluationDate,
-        SecurementDate securementDate
+        SecurementDate securementDate,
+        ScanFingerprint currentFingerprint
     ) {
         requireConfirmedData(beneficiaryLegalDocument, evaluationDate);
+        if (currentFingerprint == null) {
+            throw new MissingScanFingerprintException();
+        }
+        // One submitted before scans were fingerprinted has nothing to be compared against.
+        boolean isAltered = this.scanFingerprint != null && !this.scanFingerprint.equals(currentFingerprint);
+        if (isAltered) {
+            throw new AlteredScanException(this.id);
+        }
         this.review(reviewer, reviewDate, FieldSheetStatus.APPROVED);
         this.beneficiaryLegalDocument = beneficiaryLegalDocument;
         this.usedSupplies = List.copyOf(usedSupplies);
@@ -273,6 +323,57 @@ public class FieldSheet extends AggregateRoot<FieldSheetId> {
      */
     public void recordDeliveryAccepted() {
         this.recordDeliveryOutcome(FieldSheetStatus.DELIVERED);
+    }
+
+    /**
+     * Records how an attempt at reading the scan went. A read scan, even one nothing was made out
+     * of, finishes the reading. A failed attempt starts the next one, until
+     * {@value #MAX_READING_ATTEMPTS} have failed and the reading is given up. A reading not under way
+     * is left as it is, since an attempt's outcome may be recorded again.
+     *
+     * <p>A reading that finishes after the review is kept, to compare against what the reviewer
+     * confirmed.
+     *
+     * @param outcome how the attempt went
+     */
+    public void recordReadingAttempt(ReadingOutcome outcome) {
+        if (outcome == null) {
+            throw new MissingReadingException();
+        }
+        if (!(this.readingProgress instanceof ReadingProgress.Started started)) {
+            return;
+        }
+        Optional<FieldSheetReading> read = outcome.read();
+        if (read.isPresent()) {
+            this.readingProgress = new ReadingProgress.Done(read.get());
+            return;
+        }
+        boolean hasAttemptsLeft = started.attempts() < MAX_READING_ATTEMPTS;
+        if (hasAttemptsLeft) {
+            this.startReading(started.next());
+        } else {
+            this.readingProgress = new ReadingProgress.Failed();
+        }
+    }
+
+    /**
+     * Starts the reading by hand, from its first attempt: one that failed, or one never requested
+     * because the field sheet was submitted before scans were read on submission.
+     *
+     * @throws ReadingNotRequestableException if the reading is under way or done
+     */
+    public void requestReading() {
+        boolean isRequestable = this.readingProgress instanceof ReadingProgress.Failed
+            || this.readingProgress instanceof ReadingProgress.NotRequested;
+        if (!isRequestable) {
+            throw new ReadingNotRequestableException(this.id, this.readingProgress);
+        }
+        this.startReading(new ReadingProgress.Started(1));
+    }
+
+    private void startReading(ReadingProgress.Started attempt) {
+        this.readingProgress = attempt;
+        this.registerEvent(new FieldSheetReadingStarted(this.id, this.scan.key(), Instant.now()));
     }
 
     /**
@@ -388,8 +489,25 @@ public class FieldSheet extends AggregateRoot<FieldSheetId> {
         return this.securementDate;
     }
 
+    /** @return how far the automatic reading of the scan got */
+    public ReadingProgress getReadingProgress() {
+        return this.readingProgress;
+    }
+
+    /** @return what the scan was read to say once the reading is done, empty until then */
+    public Optional<FieldSheetReading> getReading() {
+        return this.readingProgress instanceof ReadingProgress.Done done
+            ? Optional.of(done.reading())
+            : Optional.empty();
+    }
+
     public FieldSheetScan getScan() {
         return this.scan;
+    }
+
+    /** @return the scan's fingerprint taken as it was submitted, null when submitted before scans were fingerprinted */
+    public ScanFingerprint getScanFingerprint() {
+        return this.scanFingerprint;
     }
 
     public FieldAgentId getSubmittedBy() {
