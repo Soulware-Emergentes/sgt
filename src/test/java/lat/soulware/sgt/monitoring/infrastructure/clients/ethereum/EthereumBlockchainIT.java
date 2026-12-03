@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.time.Instant;
 import java.util.Optional;
 
 import org.junit.jupiter.api.AfterAll;
@@ -55,16 +56,28 @@ class EthereumBlockchainIT {
     }
 
     @Test
-    void anAnchoredRootIsReadBackOnceMined() {
+    void anAnchoredRootIsReadBackOnceMined() throws InterruptedException {
         EthereumBlockchain blockchain = new EthereumBlockchain(node, Credentials.create(SGT_KEY));
 
         AnchorTransaction transaction = blockchain.anchor(ROOT);
 
         assertEquals(ANVIL_CHAIN_ID, transaction.chainId());
-        Optional<AnchoringProgress> progress = blockchain.progressOf(transaction);
+        Optional<AnchoringProgress> progress = awaitMined(blockchain, transaction);
         assertTrue(progress.isPresent());
         assertInstanceOf(AnchoringProgress.Confirmed.class, progress.get());
         assertEquals(Optional.of(ROOT), blockchain.rootRecordedBy(transaction));
+    }
+
+    /** Anvil mines each transaction as it arrives, but its receipt can take a moment to be served. */
+    private static Optional<AnchoringProgress> awaitMined(EthereumBlockchain blockchain, AnchorTransaction transaction)
+        throws InterruptedException {
+        Instant deadline = Instant.now().plusSeconds(10);
+        Optional<AnchoringProgress> progress = blockchain.progressOf(transaction);
+        while (progress.orElse(null) instanceof AnchoringProgress.Sent && Instant.now().isBefore(deadline)) {
+            Thread.sleep(50);
+            progress = blockchain.progressOf(transaction);
+        }
+        return progress;
     }
 
     @Test
