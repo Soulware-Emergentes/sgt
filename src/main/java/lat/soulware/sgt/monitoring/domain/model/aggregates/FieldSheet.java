@@ -18,6 +18,7 @@ import lat.soulware.sgt.monitoring.domain.model.exceptions.MissingReadingExcepti
 import lat.soulware.sgt.monitoring.domain.model.exceptions.MissingReviewDateException;
 import lat.soulware.sgt.monitoring.domain.model.exceptions.MissingReviewerException;
 import lat.soulware.sgt.monitoring.domain.model.exceptions.MissingScanException;
+import lat.soulware.sgt.monitoring.domain.model.exceptions.MissingScanFingerprintException;
 import lat.soulware.sgt.monitoring.domain.model.exceptions.MissingSubmissionDateException;
 import lat.soulware.sgt.monitoring.domain.model.exceptions.MissingSubmitterException;
 import lat.soulware.sgt.monitoring.domain.model.exceptions.MissingTaskCodeException;
@@ -32,6 +33,7 @@ import lat.soulware.sgt.monitoring.domain.model.valueobjects.FieldSheetStatus;
 import lat.soulware.sgt.monitoring.domain.model.valueobjects.ReadingOutcome;
 import lat.soulware.sgt.monitoring.domain.model.valueobjects.ReadingProgress;
 import lat.soulware.sgt.monitoring.domain.model.valueobjects.ReviewDate;
+import lat.soulware.sgt.monitoring.domain.model.valueobjects.ScanFingerprint;
 import lat.soulware.sgt.monitoring.domain.model.valueobjects.SecurementDate;
 import lat.soulware.sgt.monitoring.domain.model.valueobjects.SubmissionDate;
 import lat.soulware.sgt.monitoring.domain.model.valueobjects.SubmissionYear;
@@ -80,6 +82,7 @@ public class FieldSheet extends AggregateRoot<FieldSheetId> {
     private ReadingProgress readingProgress;
 
     private final FieldSheetScan scan;
+    private final ScanFingerprint scanFingerprint;
     private final FieldAgentId submittedBy;
     private final SubmissionDate submissionDate;
 
@@ -97,6 +100,7 @@ public class FieldSheet extends AggregateRoot<FieldSheetId> {
         SecurementDate securementDate,
         ReadingProgress readingProgress,
         FieldSheetScan scan,
+        ScanFingerprint scanFingerprint,
         FieldAgentId submittedBy,
         SubmissionDate submissionDate,
         GeneralManagementAssistantId reviewedBy,
@@ -133,6 +137,7 @@ public class FieldSheet extends AggregateRoot<FieldSheetId> {
         this.securementDate = securementDate;
         this.readingProgress = readingProgress;
         this.scan = scan;
+        this.scanFingerprint = scanFingerprint;
         this.submittedBy = submittedBy;
         this.submissionDate = submissionDate;
         this.reviewedBy = reviewedBy;
@@ -143,6 +148,7 @@ public class FieldSheet extends AggregateRoot<FieldSheetId> {
      * @param id             the field sheet's identity
      * @param taskCode       the poi task the field sheet is submitted for
      * @param scan           the scanned PDF, already uploaded
+     * @param scanFingerprint the scanned PDF's fingerprint, taken as it is submitted
      * @param submittedBy    the field agent submitting the field sheet
      * @param submissionDate when the field agent submitted the field sheet
      * @param lastOfYear     the field sheet numbered last in the submission's year, empty when this
@@ -155,12 +161,16 @@ public class FieldSheet extends AggregateRoot<FieldSheetId> {
         FieldSheetId id,
         TaskCode taskCode,
         FieldSheetScan scan,
+        ScanFingerprint scanFingerprint,
         FieldAgentId submittedBy,
         SubmissionDate submissionDate,
         Optional<FieldSheet> lastOfYear
     ) {
         if (submissionDate == null) {
             throw new MissingSubmissionDateException();
+        }
+        if (scanFingerprint == null) {
+            throw new MissingScanFingerprintException();
         }
         FieldSheetCode code = lastOfYear.map(last -> last.getCode().next())
             .orElse(FieldSheetCode.first(SubmissionYear.of(submissionDate.value())));
@@ -176,6 +186,7 @@ public class FieldSheet extends AggregateRoot<FieldSheetId> {
             null,
             new ReadingProgress.Started(1),
             scan,
+            scanFingerprint,
             submittedBy,
             submissionDate,
             null,
@@ -198,7 +209,9 @@ public class FieldSheet extends AggregateRoot<FieldSheetId> {
      * @param securementDate           the field sheet's securement date, null until approved
      * @param readingProgress          how far the automatic reading of its scan got
      * @param scan                     the scanned PDF
-     * @param submittedBy              the field agent who submitted the field sheet
+     * @param scanFingerprint          the scanned PDF's fingerprint, null when it was submitted before
+     *                                 scans were fingerprinted
+     * @param submittedBy             the field agent who submitted the field sheet
      * @param submissionDate           when the field sheet was submitted
      * @param reviewedBy               who reviewed the field sheet, null until it is reviewed
      * @param reviewDate               when the field sheet was reviewed, null until it is reviewed
@@ -215,6 +228,7 @@ public class FieldSheet extends AggregateRoot<FieldSheetId> {
         SecurementDate securementDate,
         ReadingProgress readingProgress,
         FieldSheetScan scan,
+        ScanFingerprint scanFingerprint,
         FieldAgentId submittedBy,
         SubmissionDate submissionDate,
         GeneralManagementAssistantId reviewedBy,
@@ -231,6 +245,7 @@ public class FieldSheet extends AggregateRoot<FieldSheetId> {
             securementDate,
             readingProgress,
             scan,
+            scanFingerprint,
             submittedBy,
             submissionDate,
             reviewedBy,
@@ -475,6 +490,11 @@ public class FieldSheet extends AggregateRoot<FieldSheetId> {
 
     public FieldSheetScan getScan() {
         return this.scan;
+    }
+
+    /** @return the scan's fingerprint taken as it was submitted, null when submitted before scans were fingerprinted */
+    public ScanFingerprint getScanFingerprint() {
+        return this.scanFingerprint;
     }
 
     public FieldAgentId getSubmittedBy() {

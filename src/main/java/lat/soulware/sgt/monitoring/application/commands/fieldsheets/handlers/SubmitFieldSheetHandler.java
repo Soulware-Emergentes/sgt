@@ -17,8 +17,8 @@ import lat.soulware.sgt.monitoring.publishedlanguage.FieldSheetId;
 import lat.soulware.sgt.shared.application.commands.handlers.CommandHandler;
 
 /**
- * Stores a newly submitted field sheet, submitted now, once its scanned PDF is found uploaded, and
- * numbered after the last field sheet of the year.
+ * Stores a newly submitted field sheet, submitted now, once its scanned PDF is found uploaded, with
+ * the fingerprint the PDF has as it is submitted, and numbered after the last field sheet of the year.
  *
  * <p>Serializable, because the number depends on the field sheets already submitted. Two submissions
  * could otherwise each read the same last field sheet and take the same number. Postgres fails one
@@ -42,6 +42,7 @@ public class SubmitFieldSheetHandler implements CommandHandler {
             new FieldSheetId(UUID.randomUUID()),
             command.taskCode(),
             this.scanStore.inspect(command.scanKey()),
+            this.scanStore.fingerprint(command.scanKey()),
             command.submittedBy(),
             submissionDate,
             this.fieldSheetRepository.findLastSubmittedIn(SubmissionYear.of(submissionDate.value()))

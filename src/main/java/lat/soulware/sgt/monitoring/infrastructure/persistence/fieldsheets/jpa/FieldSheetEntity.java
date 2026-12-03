@@ -75,6 +75,9 @@ public class FieldSheetEntity {
     @Column(name = "scan_size", nullable = false)
     private long scanSize;
 
+    @Column(name = "scan_fingerprint")
+    private String scanFingerprint;
+
     @Column(name = "submitted_by", nullable = false)
     private UUID submittedBy;
 
@@ -115,6 +118,7 @@ public class FieldSheetEntity {
         ReadingColumns reading,
         String scanKey,
         long scanSize,
+        String scanFingerprint,
         UUID submittedBy,
         LocalDateTime submissionDate,
         String status,
@@ -138,6 +142,7 @@ public class FieldSheetEntity {
         this.readSupplies = new ArrayList<>(reading.supplies());
         this.scanKey = scanKey;
         this.scanSize = scanSize;
+        this.scanFingerprint = scanFingerprint;
         this.submittedBy = submittedBy;
         this.submissionDate = submissionDate;
         this.status = status;
@@ -192,6 +197,10 @@ public class FieldSheetEntity {
 
     public long getScanSize() {
         return this.scanSize;
+    }
+
+    public String getScanFingerprint() {
+        return this.scanFingerprint;
     }
 
     public UUID getSubmittedBy() {

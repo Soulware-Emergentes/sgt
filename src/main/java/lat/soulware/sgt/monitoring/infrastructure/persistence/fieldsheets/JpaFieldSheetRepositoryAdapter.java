@@ -21,6 +21,7 @@ import lat.soulware.sgt.monitoring.domain.model.valueobjects.MeasurementUnit;
 import lat.soulware.sgt.monitoring.domain.model.valueobjects.Quantity;
 import lat.soulware.sgt.monitoring.domain.model.valueobjects.ReadingProgress;
 import lat.soulware.sgt.monitoring.domain.model.valueobjects.ReviewDate;
+import lat.soulware.sgt.monitoring.domain.model.valueobjects.ScanFingerprint;
 import lat.soulware.sgt.monitoring.domain.model.valueobjects.ScanKey;
 import lat.soulware.sgt.monitoring.domain.model.valueobjects.SecurementDate;
 import lat.soulware.sgt.monitoring.domain.model.valueobjects.SubmissionDate;
@@ -97,6 +98,10 @@ public class JpaFieldSheetRepositoryAdapter
         String beneficiaryDocumentNumber = namesABeneficiary
             ? beneficiary.number()
             : null;
+        boolean isFingerprinted = aggregate.getScanFingerprint() != null;
+        String scanFingerprint = isFingerprinted
+            ? aggregate.getScanFingerprint().value()
+            : null;
         List<SupplyRow> supplies = toRows(aggregate.getUsedSupplies());
 
         return new FieldSheetEntity(
@@ -110,6 +115,7 @@ public class JpaFieldSheetRepositoryAdapter
             toColumns(aggregate.getReadingProgress()),
             aggregate.getScan().key().value(),
             aggregate.getScan().sizeInBytes(),
+            scanFingerprint,
             aggregate.getSubmittedBy().value(),
             aggregate.getSubmissionDate().value(),
             aggregate.getStatus().name(),
@@ -144,6 +150,10 @@ public class JpaFieldSheetRepositoryAdapter
                 entity.getBeneficiaryDocumentNumber()
             )
             : null;
+        boolean isFingerprinted = entity.getScanFingerprint() != null;
+        ScanFingerprint scanFingerprint = isFingerprinted
+            ? new ScanFingerprint(entity.getScanFingerprint())
+            : null;
         List<Supply> supplies = toSupplies(entity.getSupplies());
 
         return FieldSheet.reconstitute(
@@ -157,6 +167,7 @@ public class JpaFieldSheetRepositoryAdapter
             securementDate,
             toProgress(entity.getReading()),
             new FieldSheetScan(new ScanKey(entity.getScanKey()), entity.getScanSize()),
+            scanFingerprint,
             new FieldAgentId(entity.getSubmittedBy()),
             new SubmissionDate(entity.getSubmissionDate()),
             reviewedBy,

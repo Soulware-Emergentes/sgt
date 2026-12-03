@@ -164,6 +164,7 @@ class FieldSheetsPageIT extends PostgresIntegrationTest {
             null,
             new ReadingProgress.NotRequested(),
             new FieldSheetScan(new ScanKey("field-sheets/%d-%d.pdf".formatted(year, number)), 1024),
+            null,
             new FieldAgentId(UUID.randomUUID()),
             new SubmissionDate(submitted),
             null,

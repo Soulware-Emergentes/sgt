@@ -42,6 +42,7 @@ import lat.soulware.sgt.monitoring.domain.model.valueobjects.ReadingOutcome;
 import lat.soulware.sgt.monitoring.domain.model.valueobjects.ReadingProgress;
 import lat.soulware.sgt.monitoring.domain.model.valueobjects.RelinkOutcome;
 import lat.soulware.sgt.monitoring.domain.model.valueobjects.RelinkResult;
+import lat.soulware.sgt.monitoring.domain.model.valueobjects.ScanFingerprint;
 import lat.soulware.sgt.monitoring.domain.model.valueobjects.ScanKey;
 import lat.soulware.sgt.monitoring.domain.model.valueobjects.Supply;
 import lat.soulware.sgt.monitoring.domain.model.valueobjects.SupplyName;
@@ -229,6 +230,7 @@ class FieldSheetDeliveryFlowIT extends PostgresIntegrationTest {
     private SubmitFieldSheet submission(TaskCode task) {
         ScanKey key = new ScanKey("field-sheets/%s.pdf".formatted(UUID.randomUUID()));
         when(this.scanStore.inspect(key)).thenReturn(new FieldSheetScan(key, 1024));
+        when(this.scanStore.fingerprint(key)).thenReturn(new ScanFingerprint("a".repeat(64)));
 
         return new SubmitFieldSheet(task, key, new FieldAgentId(UUID.randomUUID()));
     }

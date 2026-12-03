@@ -24,6 +24,7 @@ import lat.soulware.sgt.monitoring.domain.model.exceptions.InvalidReadingAttempt
 import lat.soulware.sgt.monitoring.domain.model.exceptions.MissingReadingException;
 import lat.soulware.sgt.monitoring.domain.model.exceptions.InvalidTaskCodeException;
 import lat.soulware.sgt.monitoring.domain.model.exceptions.MissingBeneficiaryException;
+import lat.soulware.sgt.monitoring.domain.model.exceptions.MissingScanFingerprintException;
 import lat.soulware.sgt.monitoring.domain.model.exceptions.ReadingNotRequestableException;
 import lat.soulware.sgt.monitoring.domain.model.exceptions.ReviewerIsSubmitterException;
 import lat.soulware.sgt.monitoring.domain.model.valueobjects.EvaluationDate;
@@ -34,6 +35,7 @@ import lat.soulware.sgt.monitoring.domain.model.valueobjects.FieldSheetStatus;
 import lat.soulware.sgt.monitoring.domain.model.valueobjects.ReadingOutcome;
 import lat.soulware.sgt.monitoring.domain.model.valueobjects.ReadingProgress;
 import lat.soulware.sgt.monitoring.domain.model.valueobjects.ReviewDate;
+import lat.soulware.sgt.monitoring.domain.model.valueobjects.ScanFingerprint;
 import lat.soulware.sgt.monitoring.domain.model.valueobjects.ScanKey;
 import lat.soulware.sgt.monitoring.domain.model.valueobjects.SubmissionDate;
 import lat.soulware.sgt.monitoring.domain.model.valueobjects.SubmissionYear;
@@ -58,6 +60,7 @@ class FieldSheetTest {
     private static final TaskCode OTHER_TASK = new TaskCode("2025-2030-01-03-0033");
     private static final GeneralManagementAssistantId REVIEWER = new GeneralManagementAssistantId(UUID.randomUUID());
     private static final FieldSheetReading READING = new FieldSheetReading(BENEFICIARY, List.of(), new EvaluationDate(SUBMITTED_ON.minusDays(1)), null);
+    private static final ScanFingerprint FINGERPRINT = new ScanFingerprint("a".repeat(64));
 
     @Test
     void submittingAnnouncesTheSubmittedFieldSheet() {
@@ -101,6 +104,19 @@ class FieldSheetTest {
         assertEquals(1, events.size());
         FieldSheetApproved approved = assertInstanceOf(FieldSheetApproved.class, events.getFirst());
         assertEquals(fieldSheet.getId(), approved.fieldSheetId());
+    }
+
+    @Test
+    void aFieldSheetIsSubmittedWithItsScanFingerprint() {
+        assertThrows(MissingScanFingerprintException.class, () -> FieldSheet.submit(
+            new FieldSheetId(UUID.randomUUID()),
+            new TaskCode("2025-2030-01-03-0032"),
+            new FieldSheetScan(new ScanKey("field-sheets/scan.pdf"), 1024),
+            null,
+            new FieldAgentId(UUID.randomUUID()),
+            new SubmissionDate(SUBMITTED_ON),
+            Optional.empty()
+        ));
     }
 
     @Test
@@ -387,6 +403,7 @@ class FieldSheetTest {
             new FieldSheetId(UUID.randomUUID()),
             new TaskCode("2025-2030-01-03-0032"),
             new FieldSheetScan(new ScanKey("field-sheets/scan.pdf"), 1024),
+            FINGERPRINT,
             new FieldAgentId(UUID.randomUUID()),
             new SubmissionDate(submissionDate),
             lastOfYear
@@ -405,6 +422,7 @@ class FieldSheetTest {
             null,
             new ReadingProgress.NotRequested(),
             new FieldSheetScan(new ScanKey("field-sheets/scan.pdf"), 1024),
+            FINGERPRINT,
             new FieldAgentId(UUID.randomUUID()),
             new SubmissionDate(SUBMITTED_ON),
             null,
