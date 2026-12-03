@@ -35,6 +35,7 @@ import lat.soulware.sgt.monitoring.domain.model.valueobjects.FieldSheetScan;
 import lat.soulware.sgt.monitoring.domain.model.valueobjects.MeasurementUnit;
 import lat.soulware.sgt.monitoring.domain.model.valueobjects.Quantity;
 import lat.soulware.sgt.monitoring.domain.model.valueobjects.ReadingOutcome;
+import lat.soulware.sgt.monitoring.domain.model.valueobjects.ScanFingerprint;
 import lat.soulware.sgt.monitoring.domain.model.valueobjects.ScanKey;
 import lat.soulware.sgt.monitoring.domain.model.valueobjects.Supply;
 import lat.soulware.sgt.monitoring.domain.model.valueobjects.SupplyName;
@@ -102,6 +103,7 @@ class FieldSheetControllerIT extends PostgresIntegrationTest {
     void aSubmittedFieldSheetIsReadBackWithItsScan() throws Exception {
         ScanKey key = new ScanKey(SCAN_KEY);
         when(this.scanStore.inspect(key)).thenReturn(new FieldSheetScan(key, 1024));
+        when(this.scanStore.fingerprint(key)).thenReturn(new ScanFingerprint("a".repeat(64)));
 
         String created = this.submit(asFieldAgent())
             .andExpect(status().isCreated())
@@ -127,6 +129,7 @@ class FieldSheetControllerIT extends PostgresIntegrationTest {
     void aDeliveredFieldSheetShowsWhatItsScanWasReadToSay() throws Exception {
         ScanKey key = new ScanKey(SCAN_KEY);
         when(this.scanStore.inspect(key)).thenReturn(new FieldSheetScan(key, 1024));
+        when(this.scanStore.fingerprint(key)).thenReturn(new ScanFingerprint("a".repeat(64)));
         when(this.taskLedger.registerDelivery(any(), any(), any())).thenReturn(DeliveryOutcome.ACCEPTED);
         when(this.fieldSheetReader.read(key)).thenReturn(new ReadingOutcome(new FieldSheetReading(
             new BeneficiaryLegalDocument(LegalDocumentType.DNI, "45123678"),
@@ -154,9 +157,44 @@ class FieldSheetControllerIT extends PostgresIntegrationTest {
     }
 
     @Test
+    void aFieldSheetWhoseScanChangedSinceItWasSubmittedIsNotApproved() throws Exception {
+        ScanKey key = new ScanKey(SCAN_KEY);
+        when(this.scanStore.inspect(key)).thenReturn(new FieldSheetScan(key, 1024));
+        when(this.scanStore.fingerprint(key)).thenReturn(new ScanFingerprint("a".repeat(64)));
+        when(this.taskLedger.registerDelivery(any(), any(), any())).thenReturn(DeliveryOutcome.ACCEPTED);
+        String created = this.submit(asFieldAgent())
+            .andExpect(status().isCreated())
+            .andExpect(jsonPath("$.scanFingerprint").value("a".repeat(64)))
+            .andReturn()
+            .getResponse()
+            .getContentAsString();
+        String id = created.replaceAll(".*\"id\":\"([^\"]+)\".*", "$1");
+        this.awaitReading(id).andExpect(jsonPath("$.status").value("DELIVERED"));
+        when(this.scanStore.fingerprint(key)).thenReturn(new ScanFingerprint("b".repeat(64)));
+        String approval = """
+            {"beneficiaryDocumentType": "DNI", "beneficiaryDocumentNumber": "45123678",
+             "usedSupplies": [], "evaluationDate": "2026-09-01T10:30:00"}""";
+
+        this.mockMvc.perform(post("/api/v1/field-sheets/{id}/approval", id)
+                .header("Authorization", asReviewer())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(approval)
+            )
+            .andExpect(status().isUnprocessableContent())
+            .andExpect(jsonPath("$.code").value("error.monitoring.altered-scan"));
+        this.mockMvc.perform(get("/api/v1/field-sheets/{id}/integrity", id).header("Authorization", asReviewer()))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.recordedFingerprint").value("a".repeat(64)))
+            .andExpect(jsonPath("$.currentFingerprint").value("b".repeat(64)))
+            .andExpect(jsonPath("$.scanIntact").value(false))
+            .andExpect(jsonPath("$.anchoring").doesNotExist());
+    }
+
+    @Test
     void aReadingUnderWayIsNotRequestedAgain() throws Exception {
         ScanKey key = new ScanKey(SCAN_KEY);
         when(this.scanStore.inspect(key)).thenReturn(new FieldSheetScan(key, 1024));
+        when(this.scanStore.fingerprint(key)).thenReturn(new ScanFingerprint("a".repeat(64)));
         String created = this.submit(asFieldAgent()).andReturn().getResponse().getContentAsString();
         String id = created.replaceAll(".*\"id\":\"([^\"]+)\".*", "$1");
 
@@ -174,6 +212,7 @@ class FieldSheetControllerIT extends PostgresIntegrationTest {
     void eachSubmissionIsNumberedAfterTheYearsLast() throws Exception {
         ScanKey key = new ScanKey(SCAN_KEY);
         when(this.scanStore.inspect(key)).thenReturn(new FieldSheetScan(key, 1024));
+        when(this.scanStore.fingerprint(key)).thenReturn(new ScanFingerprint("a".repeat(64)));
 
         int first = this.numberOf(this.submit(asFieldAgent()));
         int second = this.numberOf(this.submit(asFieldAgent()));

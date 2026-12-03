@@ -10,11 +10,14 @@ import lat.soulware.sgt.monitoring.application.commands.fieldsheets.intent.Reque
 import lat.soulware.sgt.monitoring.application.commands.fieldsheets.intent.SubmitFieldSheet;
 import lat.soulware.sgt.monitoring.application.queries.fieldsheets.criteria.FieldSheetById;
 import lat.soulware.sgt.monitoring.application.queries.fieldsheets.criteria.FieldSheetsPage;
+import lat.soulware.sgt.monitoring.application.queries.fieldsheets.criteria.ScanIntegrityOfFieldSheet;
 import lat.soulware.sgt.monitoring.application.queries.fieldsheets.criteria.ScanOfFieldSheet;
 import lat.soulware.sgt.monitoring.application.queries.fieldsheets.criteria.ScanUploadSlot;
+import lat.soulware.sgt.monitoring.application.queries.fieldsheets.results.AnchoringResult;
 import lat.soulware.sgt.monitoring.application.queries.fieldsheets.results.FieldSheetResult;
 import lat.soulware.sgt.monitoring.application.queries.fieldsheets.results.FieldSheetsPageResult;
 import lat.soulware.sgt.monitoring.application.queries.fieldsheets.results.ReadingResult;
+import lat.soulware.sgt.monitoring.application.queries.fieldsheets.results.ScanIntegrityResult;
 import lat.soulware.sgt.monitoring.application.queries.fieldsheets.results.ScanLinkResult;
 import lat.soulware.sgt.monitoring.application.queries.fieldsheets.results.SupplyResult;
 import lat.soulware.sgt.monitoring.domain.model.valueobjects.EvaluationDate;
@@ -29,10 +32,12 @@ import lat.soulware.sgt.monitoring.interfaces.rest.fieldsheets.requests.ApproveF
 import lat.soulware.sgt.monitoring.interfaces.rest.fieldsheets.requests.RelinkFieldSheetRequest;
 import lat.soulware.sgt.monitoring.interfaces.rest.fieldsheets.requests.SubmitFieldSheetRequest;
 import lat.soulware.sgt.monitoring.interfaces.rest.fieldsheets.requests.SupplyRequest;
+import lat.soulware.sgt.monitoring.interfaces.rest.fieldsheets.responses.AnchoringResponse;
 import lat.soulware.sgt.monitoring.interfaces.rest.fieldsheets.responses.FieldSheetResponse;
 import lat.soulware.sgt.monitoring.interfaces.rest.fieldsheets.responses.FieldSheetSummaryResponse;
 import lat.soulware.sgt.monitoring.interfaces.rest.fieldsheets.responses.FieldSheetsPageResponse;
 import lat.soulware.sgt.monitoring.interfaces.rest.fieldsheets.responses.ReadingResponse;
+import lat.soulware.sgt.monitoring.interfaces.rest.fieldsheets.responses.ScanIntegrityResponse;
 import lat.soulware.sgt.monitoring.interfaces.rest.fieldsheets.responses.ScanLinkResponse;
 import lat.soulware.sgt.monitoring.interfaces.rest.fieldsheets.responses.SupplyResponse;
 import lat.soulware.sgt.monitoring.publishedlanguage.FieldSheetId;
@@ -189,6 +194,8 @@ public final class FieldSheetWireMapper implements WireMapper {
             result.readingStatus(),
             result.readingAttempts(),
             readingResponse,
+            result.scanFingerprint(),
+            toAnchoringResponse(result.anchoring()),
             result.submittedBy(),
             result.submissionDate(),
             result.reviewedBy(),
@@ -196,8 +203,35 @@ public final class FieldSheetWireMapper implements WireMapper {
         );
     }
 
+    public static ScanIntegrityOfFieldSheet toScanIntegrityOfFieldSheet(UUID fieldSheetId) {
+        return new ScanIntegrityOfFieldSheet(fieldSheetId);
+    }
+
+    public static ScanIntegrityResponse toScanIntegrityResponse(ScanIntegrityResult result) {
+        return new ScanIntegrityResponse(
+            result.recordedFingerprint(),
+            result.currentFingerprint(),
+            result.scanIntact(),
+            toAnchoringResponse(result.anchoring()),
+            result.anchorVerified()
+        );
+    }
+
     public static ScanLinkResponse toScanLinkResponse(ScanLinkResult result) {
         return new ScanLinkResponse(result.key(), result.url(), result.expiresAt());
+    }
+
+    private static AnchoringResponse toAnchoringResponse(AnchoringResult anchoring) {
+        boolean isAnchored = anchoring != null;
+        return isAnchored
+            ? new AnchoringResponse(
+                anchoring.status(),
+                anchoring.transactionHash(),
+                anchoring.chainId(),
+                anchoring.blockNumber(),
+                anchoring.minedAt()
+            )
+            : null;
     }
 
     private static List<SupplyResponse> toSupplyResponses(List<SupplyResult> supplies) {

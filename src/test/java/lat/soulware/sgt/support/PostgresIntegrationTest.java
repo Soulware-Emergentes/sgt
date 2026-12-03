@@ -137,6 +137,11 @@ public abstract class PostgresIntegrationTest {
         registry.add("monitoring.scans.secret-key", () -> "unused-in-tests");
         registry.add("monitoring.reader.base-url", () -> "http://reader.invalid");
         registry.add("monitoring.reader.model", () -> "unused-in-tests");
+        registry.add("monitoring.blockchain.rpc-url", () -> "http://blockchain.invalid");
+        registry.add("monitoring.blockchain.private-key", () -> "0x0000000000000000000000000000000000000000000000000000000000000001");
+        // The first run would come a day after boot, once the tests are over.
+        registry.add("monitoring.anchoring.interval", () -> "1d");
+        registry.add("monitoring.anchoring.tracking-interval", () -> "1d");
         registry.add("spring.security.oauth2.resourceserver.jwt.issuer-uri", TestTokens::issuer);
         registry.add("spring.security.oauth2.resourceserver.jwt.audiences", () -> TestTokens.AUDIENCE);
     }
