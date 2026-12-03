@@ -7,6 +7,7 @@ import java.util.Optional;
 import lat.soulware.sgt.monitoring.domain.model.events.FieldSheetReadingStarted;
 import lat.soulware.sgt.monitoring.domain.model.events.FieldSheetRejected;
 import lat.soulware.sgt.monitoring.domain.model.events.FieldSheetSubmitted;
+import lat.soulware.sgt.monitoring.domain.model.exceptions.AlteredScanException;
 import lat.soulware.sgt.monitoring.domain.model.exceptions.FieldSheetAlreadyReviewedException;
 import lat.soulware.sgt.monitoring.domain.model.exceptions.FieldSheetNotDeliveredException;
 import lat.soulware.sgt.monitoring.domain.model.exceptions.FieldSheetNotSubmittedException;
@@ -262,6 +263,9 @@ public class FieldSheet extends AggregateRoot<FieldSheetId> {
      * @param usedSupplies             the inputs the beneficiary used
      * @param evaluationDate           when the field agent conducted the evaluation
      * @param securementDate           the field sheet's securement date, if it states one
+     * @param currentFingerprint       the fingerprint the scan has now, compared against the one taken
+     *                                 when it was submitted
+     * @throws AlteredScanException               if the scan changed since it was submitted
      * @throws MissingBeneficiaryException        if no beneficiary is given
      * @throws MissingEvaluationDateException     if no evaluation date is given
      * @throws FieldSheetAlreadyReviewedException if the field sheet was already approved or rejected
@@ -275,9 +279,18 @@ public class FieldSheet extends AggregateRoot<FieldSheetId> {
         BeneficiaryLegalDocument beneficiaryLegalDocument,
         List<Supply> usedSupplies,
         EvaluationDate evaluationDate,
-        SecurementDate securementDate
+        SecurementDate securementDate,
+        ScanFingerprint currentFingerprint
     ) {
         requireConfirmedData(beneficiaryLegalDocument, evaluationDate);
+        if (currentFingerprint == null) {
+            throw new MissingScanFingerprintException();
+        }
+        // One submitted before scans were fingerprinted has nothing to be compared against.
+        boolean isAltered = this.scanFingerprint != null && !this.scanFingerprint.equals(currentFingerprint);
+        if (isAltered) {
+            throw new AlteredScanException(this.id);
+        }
         this.review(reviewer, reviewDate, FieldSheetStatus.APPROVED);
         this.beneficiaryLegalDocument = beneficiaryLegalDocument;
         this.usedSupplies = List.copyOf(usedSupplies);
