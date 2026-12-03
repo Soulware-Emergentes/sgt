@@ -109,8 +109,26 @@ public final class FieldSheetWireMapper implements WireMapper {
         return new RelinkFieldSheet(new FieldSheetId(fieldSheetId), new TaskCode(request.taskCode()));
     }
 
+    /**
+     * Whose field sheets the caller may read. A general management assistant reads every field sheet,
+     * as they review them; a field agent only those they submitted.
+     *
+     * @param caller who is asking
+     * @return the field agent whose field sheets to read, null for anyone's
+     * @throws lat.soulware.sgt.shared.domain.model.exceptions.NotActingAsRoleException if the caller
+     *     acts in neither role
+     */
+    public static UUID submitterSeenBy(Caller caller) {
+        boolean seesEveryFieldSheet = caller.actsAs(Role.GENERAL_MANAGEMENT_ASSISTANT);
+
+        return seesEveryFieldSheet
+            ? null
+            : caller.actingAs(Role.FIELD_AGENT);
+    }
+
     /** Blank filters, as a table sends an emptied field, match everything like absent ones. */
     public static FieldSheetsPage toFieldSheetsPage(
+        Caller caller,
         String status,
         String code,
         String taskCode,
@@ -130,16 +148,19 @@ public final class FieldSheetWireMapper implements WireMapper {
             sort,
             direction,
             page,
-            size
+            size,
+            FieldSheetWireMapper.submitterSeenBy(caller)
         );
     }
 
-    public static FieldSheetById toFieldSheetById(UUID fieldSheetId) {
-        return new FieldSheetById(fieldSheetId);
+    /** @see #submitterSeenBy for whose field sheet the caller may read */
+    public static FieldSheetById toFieldSheetById(UUID fieldSheetId, Caller caller) {
+        return new FieldSheetById(fieldSheetId, FieldSheetWireMapper.submitterSeenBy(caller));
     }
 
-    public static ScanOfFieldSheet toScanOfFieldSheet(UUID fieldSheetId) {
-        return new ScanOfFieldSheet(fieldSheetId);
+    /** @see #submitterSeenBy for whose field sheet's scan the caller may download */
+    public static ScanOfFieldSheet toScanOfFieldSheet(UUID fieldSheetId, Caller caller) {
+        return new ScanOfFieldSheet(fieldSheetId, FieldSheetWireMapper.submitterSeenBy(caller));
     }
 
     public static ScanUploadSlot toScanUploadSlot() {
@@ -203,8 +224,9 @@ public final class FieldSheetWireMapper implements WireMapper {
         );
     }
 
-    public static ScanIntegrityOfFieldSheet toScanIntegrityOfFieldSheet(UUID fieldSheetId) {
-        return new ScanIntegrityOfFieldSheet(fieldSheetId);
+    /** @see #submitterSeenBy for whose field sheet's scan the caller may check */
+    public static ScanIntegrityOfFieldSheet toScanIntegrityOfFieldSheet(UUID fieldSheetId, Caller caller) {
+        return new ScanIntegrityOfFieldSheet(fieldSheetId, FieldSheetWireMapper.submitterSeenBy(caller));
     }
 
     public static ScanIntegrityResponse toScanIntegrityResponse(ScanIntegrityResult result) {

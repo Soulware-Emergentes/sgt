@@ -1,5 +1,7 @@
 package lat.soulware.sgt.monitoring.application.queries.fieldsheets.criteria;
 
+import java.util.UUID;
+
 import lat.soulware.sgt.shared.application.queries.criteria.QueryCriteria;
 
 /**
@@ -15,6 +17,7 @@ import lat.soulware.sgt.shared.application.queries.criteria.QueryCriteria;
  * @param direction     {@code asc} or {@code desc}
  * @param page          the page, counted from zero
  * @param size          how many field sheets a page holds
+ * @param submittedBy   the field agent the field sheets were submitted by, null for anyone
  */
 public record FieldSheetsPage(
     String status,
@@ -25,6 +28,7 @@ public record FieldSheetsPage(
     String sort,
     String direction,
     int page,
-    int size
+    int size,
+    UUID submittedBy
 ) implements QueryCriteria {
 }

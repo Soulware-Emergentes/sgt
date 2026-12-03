@@ -139,7 +139,7 @@ class AnchoringIT extends PostgresIntegrationTest {
 
         this.track();
 
-        FieldSheetResult fieldSheet = this.fieldSheetQueryService.byId(new FieldSheetById(this.first.value()));
+        FieldSheetResult fieldSheet = this.fieldSheetQueryService.byId(new FieldSheetById(this.first.value(), null));
         assertThat(fieldSheet.scanFingerprint()).isEqualTo(FIRST.value());
         assertThat(fieldSheet.anchoring().status()).isEqualTo("CONFIRMED");
         assertThat(fieldSheet.anchoring().transactionHash()).isEqualTo(TRANSACTION.hash().value());
@@ -205,7 +205,7 @@ class AnchoringIT extends PostgresIntegrationTest {
     }
 
     private ScanIntegrityResult integrityOf(FieldSheetId fieldSheet) {
-        return this.fieldSheetQueryService.integrity(new ScanIntegrityOfFieldSheet(fieldSheet.value()));
+        return this.fieldSheetQueryService.integrity(new ScanIntegrityOfFieldSheet(fieldSheet.value(), null));
     }
 
     private void anchor(List<AnchoredFingerprint> fingerprints) {

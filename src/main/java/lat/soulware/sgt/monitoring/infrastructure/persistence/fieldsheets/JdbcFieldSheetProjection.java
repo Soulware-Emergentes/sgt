@@ -36,7 +36,8 @@ public class JdbcFieldSheetProjection implements FieldSheetProjection {
             AND (CAST(:code AS VARCHAR) IS NULL OR lower(code) LIKE '%' || lower(:code) || '%')
             AND (CAST(:taskCode AS VARCHAR) IS NULL OR task_code LIKE '%' || :taskCode || '%')
             AND (CAST(:submittedFrom AS DATE) IS NULL OR submission_date >= CAST(:submittedFrom AS DATE))
-            AND (CAST(:submittedTo AS DATE) IS NULL OR submission_date < CAST(:submittedTo AS DATE) + 1)""";
+            AND (CAST(:submittedTo AS DATE) IS NULL OR submission_date < CAST(:submittedTo AS DATE) + 1)
+            AND (CAST(:submittedBy AS UUID) IS NULL OR submitted_by = :submittedBy)""";
 
     private static final String COUNT_PAGE = "SELECT count(*) " + MATCHING;
 
@@ -63,7 +64,8 @@ public class JdbcFieldSheetProjection implements FieldSheetProjection {
             reading_status, reading_attempts, read_beneficiary_document_type, read_beneficiary_document_number,
             read_evaluation_date, read_securement_date, scan_fingerprint
         FROM field_sheets
-        WHERE id = :id""";
+        WHERE id = :id
+            AND (CAST(:submittedBy AS UUID) IS NULL OR submitted_by = :submittedBy)""";
 
     /**
      * The batch anchoring a field sheet's fingerprint: the one that did not fail. A field sheet is
@@ -88,7 +90,8 @@ public class JdbcFieldSheetProjection implements FieldSheetProjection {
     private static final String FIND_RECORDED_SCAN = """
         SELECT scan_key, scan_fingerprint
         FROM field_sheets
-        WHERE id = :id""";
+        WHERE id = :id
+            AND (CAST(:submittedBy AS UUID) IS NULL OR submitted_by = :submittedBy)""";
 
     private static final String FIND_SUPPLIES = """
         SELECT name, amount, unit
@@ -105,7 +108,8 @@ public class JdbcFieldSheetProjection implements FieldSheetProjection {
     private static final String FIND_SCAN_KEY = """
         SELECT scan_key
         FROM field_sheets
-        WHERE id = :id""";
+        WHERE id = :id
+            AND (CAST(:submittedBy AS UUID) IS NULL OR submitted_by = :submittedBy)""";
 
     private final NamedParameterJdbcTemplate jdbc;
 
@@ -124,6 +128,7 @@ public class JdbcFieldSheetProjection implements FieldSheetProjection {
             .addValue("taskCode", criteria.taskCode())
             .addValue("submittedFrom", criteria.submittedFrom())
             .addValue("submittedTo", criteria.submittedTo())
+            .addValue("submittedBy", criteria.submittedBy())
             .addValue("size", criteria.size())
             .addValue("offset", (long) criteria.page() * criteria.size());
 
@@ -151,7 +156,8 @@ public class JdbcFieldSheetProjection implements FieldSheetProjection {
 
     @Override
     public Optional<FieldSheetResult> findById(FieldSheetById criteria) {
-        MapSqlParameterSource parameters = new MapSqlParameterSource("id", criteria.id());
+        MapSqlParameterSource parameters = new MapSqlParameterSource("id", criteria.id())
+            .addValue("submittedBy", criteria.submittedBy());
         List<SupplyResult> supplies = this.jdbc.query(FIND_SUPPLIES, parameters, JdbcFieldSheetProjection::toSupply);
         List<SupplyResult> readSupplies = this.jdbc.query(FIND_READ_SUPPLIES, parameters, JdbcFieldSheetProjection::toSupply);
         AnchoringResult anchoring = this.findAnchoring(criteria.id())
@@ -180,7 +186,7 @@ public class JdbcFieldSheetProjection implements FieldSheetProjection {
 
         return this.jdbc.query(
             FIND_RECORDED_SCAN,
-            new MapSqlParameterSource("id", criteria.fieldSheetId()),
+            new MapSqlParameterSource("id", criteria.fieldSheetId()).addValue("submittedBy", criteria.submittedBy()),
             (row, rowNumber) -> new RecordedScanResult(
                 row.getString("scan_key"),
                 row.getString("scan_fingerprint"),
@@ -228,7 +234,8 @@ public class JdbcFieldSheetProjection implements FieldSheetProjection {
 
     @Override
     public Optional<String> findScanKey(ScanOfFieldSheet criteria) {
-        MapSqlParameterSource parameters = new MapSqlParameterSource("id", criteria.fieldSheetId());
+        MapSqlParameterSource parameters = new MapSqlParameterSource("id", criteria.fieldSheetId())
+            .addValue("submittedBy", criteria.submittedBy());
 
         return this.jdbc.queryForList(FIND_SCAN_KEY, parameters, String.class)
             .stream()
